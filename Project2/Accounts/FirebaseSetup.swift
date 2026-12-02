@@ -4,23 +4,33 @@ import FirebaseAuth
 import FirebaseFirestore
 import FirebaseStorage
 
+/// Where the Firebase Local Emulator Suite runs. Must match `firebase.json`
+/// (ports) and `.firebaserc` (the "demo" project); a test checks they agree.
+nonisolated enum FirebaseEmulatorConfig {
+    static let projectID = "demo-cello-practice"
+    static let host = "127.0.0.1"
+    static let authPort = 9099
+    static let firestorePort = 8080
+    static let storagePort = 9199
+}
+
 /// Configures Firebase once at launch.
 ///
 /// - With the real `GoogleService-Info.plist` in the app bundle, the app talks
 ///   to the live Firebase project.
-/// - With `USE_FIREBASE_EMULATOR=1` (set by the test scheme), or when the real
-///   config is missing, it talks to the Local Emulator Suite on this Mac
-///   (`npm run emulators`) using a demo project.
+/// - Debug builds only: with `USE_FIREBASE_EMULATOR=1` (set by the test
+///   scheme), or when the real config is missing, the app talks to the Local
+///   Emulator Suite on this Mac (`npm run emulators`) instead.
+/// - Release builds without the real config stop at launch with a message
+///   saying so, rather than quietly using the emulators.
 enum FirebaseSetup {
-    static let emulatorProjectID = "demo-cello-practice"
-    private static let emulatorHost = "127.0.0.1"
-
     static func configure() {
         guard FirebaseApp.app() == nil else { return }
 
-        let wantsEmulator = ProcessInfo.processInfo.environment["USE_FIREBASE_EMULATOR"] == "1"
         let hasRealConfig = Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil
 
+        #if DEBUG
+        let wantsEmulator = ProcessInfo.processInfo.environment["USE_FIREBASE_EMULATOR"] == "1"
         if hasRealConfig && !wantsEmulator {
             FirebaseApp.configure()
         } else {
@@ -29,24 +39,34 @@ enum FirebaseSetup {
             }
             configureForEmulator()
         }
+        #else
+        guard hasRealConfig else {
+            fatalError("GoogleService-Info.plist is missing from the app bundle. See README → Configuration.")
+        }
+        FirebaseApp.configure()
+        #endif
     }
 
+    #if DEBUG
     private static func configureForEmulator() {
+        typealias Emulator = FirebaseEmulatorConfig
+
         // Placeholder identifiers: the emulators accept any values for a
         // "demo-" project and never contact real Firebase servers.
         let options = FirebaseOptions(googleAppID: "1:123456789012:ios:0123456789abcdef", gcmSenderID: "123456789012")
         options.apiKey = "demo-api-key"
-        options.projectID = emulatorProjectID
-        options.storageBucket = "\(emulatorProjectID).appspot.com"
+        options.projectID = Emulator.projectID
+        options.storageBucket = "\(Emulator.projectID).appspot.com"
         FirebaseApp.configure(options: options)
 
-        Auth.auth().useEmulator(withHost: emulatorHost, port: 9099)
+        Auth.auth().useEmulator(withHost: Emulator.host, port: Emulator.authPort)
 
         let settings = Firestore.firestore().settings
-        settings.host = "\(emulatorHost):8080"
+        settings.host = "\(Emulator.host):\(Emulator.firestorePort)"
         settings.isSSLEnabled = false
         Firestore.firestore().settings = settings
 
-        Storage.storage().useEmulator(withHost: emulatorHost, port: 9199)
+        Storage.storage().useEmulator(withHost: Emulator.host, port: Emulator.storagePort)
     }
+    #endif
 }

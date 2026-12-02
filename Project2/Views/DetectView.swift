@@ -54,6 +54,9 @@ struct DetectView: View {
         }
         .animation(.default, value: isListening)
         .onAppear {
+            // A stored value from an older build could be out of range.
+            referenceA4Hz = ReferencePitch.clamped(referenceA4Hz)
+
             // The popup appears every time Detect opens while something plays.
             remainingBlockers = blockedBy
             showingBlockedPopup = !blockedBy.isEmpty
@@ -185,9 +188,9 @@ private struct ReferencePitchPicker: View {
                     Slider(value: $referenceA4Hz, in: range, step: 1) {
                         Text("Reference pitch")
                     } minimumValueLabel: {
-                        Text("415").font(.caption).monospacedDigit()
+                        Text(range.lowerBound.formatted(.number.precision(.fractionLength(0)))).font(.caption).monospacedDigit()
                     } maximumValueLabel: {
-                        Text("445").font(.caption).monospacedDigit()
+                        Text(range.upperBound.formatted(.number.precision(.fractionLength(0)))).font(.caption).monospacedDigit()
                     }
 
                     stepButton("plus", change: 1)

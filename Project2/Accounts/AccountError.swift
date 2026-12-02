@@ -9,6 +9,7 @@ nonisolated enum AccountError: LocalizedError, Equatable, Sendable {
     case invalidEmail
     case offline
     case tooManyAttempts
+    case signUpIncomplete
     case other(String)
 
     var errorDescription: String? {
@@ -19,6 +20,7 @@ nonisolated enum AccountError: LocalizedError, Equatable, Sendable {
         case .invalidEmail: "That doesn't look like an email address."
         case .offline: "You're offline. Connect to the internet and try again."
         case .tooManyAttempts: "Too many attempts. Wait a moment and try again."
+        case .signUpIncomplete: "We couldn't finish creating your account. Check your connection and try again."
         case .other(let message): message
         }
     }

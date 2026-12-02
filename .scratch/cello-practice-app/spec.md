@@ -213,7 +213,7 @@ The Tuner and Metronome work without an account and offline. The journal require
 - Flats or user-selectable note naming; a C1 or other below-cello range.
 - Raw waveform drone timbres (sine, triangle, etc.).
 - App Store / TestFlight distribution.
-- Android or other platforms.
+- Android, visionOS, or other platforms.
 - Final loading-screen design (to be designed later).
 
 ## Further Notes

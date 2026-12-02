@@ -92,7 +92,7 @@ struct DroneView: View {
         }
         .buttonStyle(.borderedProminent)
         .buttonBorderShape(.roundedRectangle(radius: 14))
-        .accessibilityLabel(isPlaying ? "Stop drone" : "Play drone \(pitchClass.spokenName) \(octave)")
+        .accessibilityLabel(isPlaying ? "Stop drone" : "Play drone \(Pitch(pitchClass, octave: octave).spokenName)")
     }
 
     private var octaveSelector: some View {

@@ -38,9 +38,11 @@ In the Firebase console, enable **Authentication → Sign-in method → Email/Pa
 ```sh
 npm install
 npx firebase login
-npx firebase use --add          # pick your Firebase project
+npx firebase use --add          # pick your Firebase project; name the alias: live
 npm run deploy:rules
 ```
+
+(`.firebaserc` already has a `demo` alias for the emulators; `live` is your real project.)
 
 ## Tests
 

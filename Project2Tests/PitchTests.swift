@@ -29,3 +29,19 @@ struct PitchFrequencyTests {
         #expect(abs(pitch.frequency(reference: reference) - expectedHz) < 0.01)
     }
 }
+
+struct PitchRoundTripTests {
+    @Test(arguments: [415.0, 440.0, 445.0])
+    func everyDetectPitchsFrequencyReadsBackAsThatPitchInTune(reference: Double) throws {
+        for octave in 2...7 {
+            for pitchClass in PitchClass.allCases {
+                let pitch = Pitch(pitchClass, octave: octave)
+                guard PitchRange.detect.contains(pitch) else { continue }
+
+                let reading = try #require(TuningReading(frequency: pitch.frequency(reference: reference), reference: reference))
+                #expect(reading.pitch == pitch)
+                #expect(abs(reading.cents) < 0.001)
+            }
+        }
+    }
+}

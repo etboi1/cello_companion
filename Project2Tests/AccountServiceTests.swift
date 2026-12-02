@@ -1,6 +1,5 @@
 import Foundation
 import Testing
-import FirebaseFirestore
 @testable import Project2
 
 /// Runs against the Firebase Local Emulator Suite (`npm run emulators`).
@@ -23,11 +22,10 @@ struct AccountServiceTests {
         #expect(account.email == email)
         #expect(account.displayName == "Yo-Yo")
 
-        let profile = try await Firestore.firestore()
-            .collection("users").document(account.uid).getDocument(source: .server)
-        #expect(profile.get("email") as? String == email)
-        #expect(profile.get("displayName") as? String == "Yo-Yo")
-        #expect(profile.get("createdAt") is Timestamp)
+        let profile = try #require(try await service.loadProfile())
+        #expect(profile.email == email)
+        #expect(profile.displayName == "Yo-Yo")
+        #expect(abs(profile.createdAt.timeIntervalSinceNow) < 60)
     }
 
     @Test func aRegisteredUserCanLogBackIn() async throws {
@@ -98,11 +96,16 @@ struct AccountServiceTests {
     }
 }
 
+/// Helpers for talking to the Firebase emulators from tests.
 enum FirebaseEmulator {
-    static let projectID = FirebaseSetup.emulatorProjectID
+    private typealias Config = FirebaseEmulatorConfig
+
+    private static var authBaseURL: URL {
+        URL(string: "http://\(Config.host):\(Config.authPort)")!
+    }
 
     static var isRunning: Bool {
-        (try? Data(contentsOf: URL(string: "http://127.0.0.1:9099/")!)) != nil
+        (try? Data(contentsOf: authBaseURL)) != nil
     }
 
     struct SentEmail: Decodable {
@@ -113,7 +116,7 @@ enum FirebaseEmulator {
     /// Emails the Auth emulator has "sent" (it records them instead).
     static func sentEmails() async throws -> [SentEmail] {
         struct Response: Decodable { let oobCodes: [SentEmail] }
-        let url = URL(string: "http://127.0.0.1:9099/emulator/v1/projects/\(projectID)/oobCodes")!
+        let url = authBaseURL.appending(path: "emulator/v1/projects/\(Config.projectID)/oobCodes")
         let (data, _) = try await URLSession.shared.data(from: url)
         return try JSONDecoder().decode(Response.self, from: data).oobCodes
     }
