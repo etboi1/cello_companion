@@ -1,20 +1,18 @@
 import SwiftUI
 
-// UI only. Accounts and the Practice Journal (Firebase) aren't built yet, so
-// login is a local stand-in flag and the list shows sample Practice Notes.
+// The Practice Journal (Firestore) isn't built yet (ticket 09), so the list
+// shows sample Practice Notes. Login is real.
 
 /// Notes tab root: shows the login screen until the user is logged in, then the
 /// Practice Notes list.
 struct PracticeNotes: View {
-    /// Stand-in for the account service's session. Stored so the user "stays
-    /// logged in" across tab switches and launches, like the real thing will.
-    @AppStorage("uiStandIn.isLoggedIn") private var isLoggedIn = false
+    @Environment(AccountService.self) private var accounts
 
     var body: some View {
-        if isLoggedIn {
-            PracticeNotesList(onLogOut: { isLoggedIn = false })
+        if let account = accounts.currentAccount {
+            PracticeNotesList(account: account)
         } else {
-            LoginView(onLoggedIn: { isLoggedIn = true })
+            LoginView()
         }
     }
 }
@@ -23,7 +21,10 @@ struct PracticeNotes: View {
 
 private struct PracticeNotesList: View {
     @EnvironmentObject private var router: Router
-    let onLogOut: () -> Void
+    @Environment(AccountService.self) private var accounts
+    let account: Account
+
+    @State private var logOutError: String?
 
     @State private var notes = SamplePracticeNotes.all
     @State private var width: CGFloat = 0
@@ -84,6 +85,14 @@ private struct PracticeNotesList: View {
                 accountMenu
             }
         }
+        .alert("Couldn't log out", isPresented: Binding(
+            get: { logOutError != nil },
+            set: { if !$0 { logOutError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(logOutError ?? "")
+        }
     }
 
     private func row(for note: SamplePracticeNote) -> some View {
@@ -124,13 +133,24 @@ private struct PracticeNotesList: View {
 
     private var accountMenu: some View {
         Menu {
-            Section(SamplePracticeNotes.sampleEmail) {
-                Button("Log Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive, action: onLogOut)
+            Section {
+                Button("Log Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive, action: logOut)
+            } header: {
+                Text(account.displayName.isEmpty ? account.email : "\(account.displayName)\n\(account.email)")
             }
         } label: {
             Image(systemName: "person.crop.circle")
         }
         .accessibilityLabel("Account")
+    }
+
+    private func logOut() {
+        do {
+            try accounts.logOut()
+            router.popToRoot()
+        } catch {
+            logOutError = error.localizedDescription
+        }
     }
 }
 
@@ -158,7 +178,6 @@ struct SampleRecording: Identifiable, Hashable {
 
 enum SamplePracticeNotes {
     static let newNoteID = "new"
-    static let sampleEmail = "cellist@example.com"
 
     static func note(id: String) -> SamplePracticeNote? {
         all.first { $0.id == id }
@@ -208,4 +227,5 @@ enum SamplePracticeNotes {
 #Preview {
     NavigationStack { PracticeNotes() }
         .environmentObject(Router())
+        .environment(AccountService.forPreview())
 }

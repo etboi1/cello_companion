@@ -6,11 +6,15 @@
 
 **Status:** ready-for-agent
 
-- [ ] Firebase SDK (Auth, Firestore, Storage) added; the app configures Firebase at launch
-- [ ] Only a placeholder example config is committed; the real config file is ignored
-- [ ] Sign up (email, password, display name) creates the Auth user and a User document (id = uid, email, displayName, createdAt)
-- [ ] Log in, persisted session across launches, forgot-password email, and Log Out all work
-- [ ] The Notes tab shows login when logged out; logging out returns there without affecting Tuner or Metronome
-- [ ] Auth errors (wrong password, email in use, weak password, offline) are shown to the user
-- [ ] Firebase Local Emulator Suite (Auth, Firestore, Storage) is configured and usable from tests
-- [ ] README covers: hosting platform (Firebase, Blaze plan), how to run locally (open in Xcode, add the Firebase config, pick a signing team, run the emulators for tests), and required config with placeholders
+- [x] Firebase SDK (Auth, Firestore, Storage) added; the app configures Firebase at launch
+- [x] Only a placeholder example config is committed; the real config file is ignored
+- [x] Sign up (email, password, display name) creates the Auth user and a User document (id = uid, email, displayName, createdAt)
+- [x] Log in, persisted session across launches, forgot-password email, and Log Out all work
+- [x] The Notes tab shows login when logged out; logging out returns there without affecting Tuner or Metronome
+- [x] Auth errors (wrong password, email in use, weak password, offline) are shown to the user
+- [x] Firebase Local Emulator Suite (Auth, Firestore, Storage) is configured and usable from tests
+- [x] README covers: hosting platform (Firebase, Blaze plan), how to run locally (open in Xcode, add the Firebase config, pick a signing team, run the emulators for tests), and required config with placeholders
+
+## Comments
+
+- Implemented with account-service tests against the Auth + Firestore emulators (`npm test`). Not yet checked by hand in the Simulator: the login, sign-up, and forgot-password screens, the Notes-tab gate, and Log Out from the account menu. The offline error is mapped but not covered by a test.

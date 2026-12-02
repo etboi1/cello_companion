@@ -1,0 +1,10 @@
+rules_version = '2';
+
+// Recording audio gets its rules in ticket 11; until then nothing is allowed.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

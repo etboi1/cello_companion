@@ -9,10 +9,18 @@ import SwiftUI
 
 @main
 struct Project2App: App {
+    @State private var accounts: AccountService
+
+    init() {
+        FirebaseSetup.configure()
+        _accounts = State(initialValue: AccountService())
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(Router())
+                .environment(accounts)
         }
     }
 }

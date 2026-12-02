@@ -1,0 +1,13 @@
+{
+  "name": "cello-practice-firebase",
+  "private": true,
+  "description": "Firebase CLI for deploying rules and running the Local Emulator Suite used by the tests.",
+  "scripts": {
+    "emulators": "firebase emulators:start --project demo-cello-practice",
+    "test": "firebase emulators:exec --project demo-cello-practice \"xcodebuild test -project Project2.xcodeproj -scheme Project2 -destination 'platform=iOS Simulator,name=iPhone 17' -quiet\"",
+    "deploy:rules": "firebase deploy --only firestore:rules,storage"
+  },
+  "devDependencies": {
+    "firebase-tools": "15.37.0"
+  }
+}

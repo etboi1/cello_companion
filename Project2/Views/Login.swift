@@ -1,23 +1,23 @@
 import SwiftUI
 
-// UI only. The account service (Firebase Auth) isn't built yet, so submitting
-// just calls `onLoggedIn` / shows the reset-email confirmation.
-
 /// Log in, sign up, and forgot password. Shown in the Notes tab when the user
 /// isn't logged in.
 struct LoginView: View {
     enum Mode { case logIn, signUp, forgotPassword }
 
-    let onLoggedIn: () -> Void
+    @Environment(AccountService.self) private var accounts
 
     @State private var mode: Mode = .logIn
     @State private var email = ""
     @State private var password = ""
     @State private var displayName = ""
     @State private var resetEmailSent = false
+    @State private var isWorking = false
+    @State private var errorMessage: String?
     @Environment(\.isWideLayout) private var isWide
 
     private var canSubmit: Bool {
+        guard !isWorking else { return false }
         let hasEmail = email.contains("@")
         switch mode {
         case .logIn: return hasEmail && !password.isEmpty
@@ -72,6 +72,13 @@ struct LoginView: View {
                     }
                 }
 
+                if let errorMessage {
+                    Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
                 if mode == .forgotPassword && resetEmailSent {
                     Label("If an account exists for \(email), a reset link is on its way.", systemImage: "envelope.badge")
                         .font(.footnote)
@@ -79,10 +86,16 @@ struct LoginView: View {
                 }
 
                 Button(action: submit) {
-                    Text(submitTitle)
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: isWide ? 36 : 30)
+                    Group {
+                        if isWorking {
+                            ProgressView()
+                        } else {
+                            Text(submitTitle)
+                        }
+                    }
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: isWide ? 36 : 30)
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(!canSubmit)
@@ -151,19 +164,37 @@ struct LoginView: View {
             mode = newMode
             password = ""
             resetEmailSent = false
+            errorMessage = nil
         }
     }
 
     private func submit() {
-        switch mode {
-        case .logIn, .signUp:
-            onLoggedIn()
-        case .forgotPassword:
-            withAnimation { resetEmailSent = true }
+        let email = email.trimmingCharacters(in: .whitespaces)
+        let displayName = displayName.trimmingCharacters(in: .whitespaces)
+        isWorking = true
+        errorMessage = nil
+        resetEmailSent = false
+
+        Task {
+            defer { isWorking = false }
+            do {
+                switch mode {
+                case .logIn:
+                    try await accounts.logIn(email: email, password: password)
+                case .signUp:
+                    try await accounts.signUp(email: email, password: password, displayName: displayName)
+                case .forgotPassword:
+                    try await accounts.sendPasswordReset(email: email)
+                    withAnimation { resetEmailSent = true }
+                }
+            } catch {
+                withAnimation { errorMessage = error.localizedDescription }
+            }
         }
     }
 }
 
 #Preview {
-    NavigationStack { LoginView(onLoggedIn: {}) }
+    NavigationStack { LoginView() }
+        .environment(AccountService.forPreview())
 }
