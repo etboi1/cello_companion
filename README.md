@@ -1,4 +1,4 @@
-# Cello Practice
+# Cello Companion
 
 An iOS app for cellists: a tuner (Detect and Play Drone), a metronome, and a journal of Practice Notes with Recordings saved to the cloud. The Tuner and Metronome work offline without an account; the journal needs an email/password login.
 
