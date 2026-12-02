@@ -15,8 +15,8 @@ struct RecordingTests {
         try accounts.logOut()
     }
 
-    private func journalForNewUser() async throws -> PracticeJournal {
-        try await accounts.signUp(email: FirebaseEmulator.uniqueEmail(), password: "cello-pass", displayName: "Cellist")
+    private func journalForNewUser(email: String = FirebaseEmulator.uniqueEmail()) async throws -> PracticeJournal {
+        try await accounts.signUp(email: email, password: "cello-pass", displayName: "Cellist")
         let journal = PracticeJournal(userID: try #require(accounts.currentAccount).uid, connectivity: connection)
         await journal.startListening()
         return journal
@@ -149,7 +149,7 @@ struct RecordingTests {
     /// The stored audio, read straight from Storage (not the local cache).
     private func storedDuration(of recording: Recording) async throws -> TimeInterval {
         let data = try await Storage.storage()
-            .reference(withPath: "users/\(recording.userID)/recordings/\(recording.fileName)")
+            .reference(withPath: PracticeJournal.storagePath(for: recording))
             .data(maxSize: 20 * 1024 * 1024)
         let file = FileManager.default.temporaryDirectory.appending(path: "stored-\(UUID().uuidString).m4a")
         try data.write(to: file)
@@ -170,10 +170,17 @@ struct RecordingTests {
         let trimmed = try await journal.trim(recording, to: 1.1...1.9)
 
         #expect(abs(trimmed.durationSeconds - 0.8) < 0.05)
-        try await eventually { abs((journal.recordings(for: practiceNote).first?.durationSeconds ?? 0) - 0.8) < 0.05 }
-        #expect(abs(try await storedDuration(of: recording) - 0.8) < 0.05)
+        try await eventually {
+            journal.recordings(for: practiceNote).first.map {
+                $0.fileName == trimmed.fileName && abs($0.durationSeconds - 0.8) < 0.05
+            } ?? false
+        }
+        // The trimmed audio is stored under a new name; the original is gone.
+        #expect(trimmed.fileName != recording.fileName)
+        #expect(abs(try await storedDuration(of: trimmed) - 0.8) < 0.05)
+        await #expect(throws: (any Error).self) { try await storedDuration(of: recording) }
         // Playing it afterwards plays the trimmed audio.
-        #expect(abs(try await AudioTrimmer.duration(of: journal.audioFile(for: recording)) - 0.8) < 0.05)
+        #expect(abs(try await AudioTrimmer.duration(of: journal.audioFile(for: trimmed)) - 0.8) < 0.05)
     }
 
     @Test func offlineTrimmingIsRefusedAndNothingChanges() async throws {
@@ -191,15 +198,29 @@ struct RecordingTests {
     }
 
     @Test func aUserCannotTrimAnotherUsersRecording() async throws {
-        let journalA = try await journalForNewUser()
-        let (_, recordingOfA) = try await savedThreeSecondRecording(in: journalA)
+        let emailOfA = FirebaseEmulator.uniqueEmail()
+        let journalA = try await journalForNewUser(email: emailOfA)
+        let (practiceNoteOfA, recordingOfA) = try await savedThreeSecondRecording(in: journalA)
         journalA.stopListening()
         try accounts.logOut()
 
         let journalB = try await journalForNewUser()
-        defer { journalB.stopListening() }
-
         await #expect(throws: (any Error).self) { try await journalB.trim(recordingOfA, to: 0.5...1.5) }
+        // Writing straight over A's stored audio is refused too.
+        await #expect(throws: (any Error).self) {
+            _ = try await Storage.storage().reference(withPath: PracticeJournal.storagePath(for: recordingOfA))
+                .putFileAsync(from: try AudioTrimmerTests.threePitchFile())
+        }
+        journalB.stopListening()
+        try accounts.logOut()
+
+        // A's Recording is untouched.
+        try await accounts.logIn(email: emailOfA, password: "cello-pass")
+        let journalAAgain = PracticeJournal(userID: recordingOfA.userID, connectivity: connection)
+        await journalAAgain.startListening()
+        defer { journalAAgain.stopListening() }
+        #expect(journalAAgain.recordings(for: practiceNoteOfA).first?.durationSeconds == 3)
+        #expect(abs(try await storedDuration(of: recordingOfA) - 3) < 0.05)
     }
 
     @Test func aRecordingCanBeRenamed() async throws {

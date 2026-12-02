@@ -21,8 +21,8 @@ final class PracticeJournal {
 
         var errorDescription: String? {
             switch self {
-            case .cannotSaveRecording: "Saving a recording needs an internet connection."
-            case .cannotTrimRecording: "Trimming a recording needs an internet connection."
+            case .cannotSaveRecording: "Saving needs an internet connection."
+            case .cannotTrimRecording: "Trimming needs an internet connection."
             case .cannotDeleteRecordings: "Deleting a Practice Note with recordings needs an internet connection."
             }
         }
@@ -273,35 +273,39 @@ final class PracticeJournal {
         return number
     }
 
-    /// Trims a saved Recording to `range` (seconds): re-exports its audio,
-    /// replaces the stored file, and updates its duration. If the duration
-    /// can't be updated, the original audio is put back.
+    /// Trims a saved Recording to `range` (seconds). The trimmed audio is
+    /// uploaded under a new name, then one update points the Recording at it
+    /// with its new duration, then the old file is deleted. So the stored
+    /// audio and duration always match: if the update fails, only the new
+    /// file is removed and the Recording is as it was.
     func trim(_ recording: Recording, to range: ClosedRange<TimeInterval>) async throws -> Recording {
         guard connectivity.isOnline else { throw OfflineError.cannotTrimRecording }
 
-        let original = try await audioFile(for: recording)
-        let trimmedFile = try await AudioTrimmer.trim(original, to: range)
-        let duration = try await AudioTrimmer.duration(of: trimmedFile)
+        let trimmedTake = try await AudioTrimmer.trim(try await audioFile(for: recording), to: range)
+        var trimmed = recording
+        trimmed.fileName = "\(recording.id)-\(UUID().uuidString.prefix(8).lowercased()).m4a"
+        trimmed.durationSeconds = trimmedTake.duration
 
-        let audio = audioReference(for: recording)
+        let newAudio = audioReference(for: trimmed)
         let metadata = StorageMetadata()
         metadata.contentType = "audio/mp4"
-        _ = try await audio.putFileAsync(from: trimmedFile, metadata: metadata)
+        _ = try await newAudio.putFileAsync(from: trimmedTake.file, metadata: metadata)
         do {
-            try await recordingsCollection.document(recording.id)
-                .updateData([RecordingField.durationSeconds.rawValue: duration])
+            try await recordingsCollection.document(recording.id).updateData([
+                RecordingField.fileName.rawValue: trimmed.fileName,
+                RecordingField.durationSeconds.rawValue: trimmed.durationSeconds,
+            ])
         } catch {
-            _ = try? await audio.putFileAsync(from: original, metadata: metadata)
+            try? await newAudio.delete()
             throw error
         }
+        // The old file is no longer referenced; if this fails it's only an
+        // unused file left in Storage.
+        try? await audioReference(for: recording).delete()
 
         // Keep the local copy in step so playback plays the trimmed audio.
-        let cached = cachedAudioURL(for: recording)
-        try? FileManager.default.removeItem(at: cached)
-        try? FileManager.default.moveItem(at: trimmedFile, to: cached)
-
-        var trimmed = recording
-        trimmed.durationSeconds = duration
+        try? FileManager.default.removeItem(at: cachedAudioURL(for: recording))
+        try? FileManager.default.moveItem(at: trimmedTake.file, to: cachedAudioURL(for: trimmed))
         return trimmed
     }
 
@@ -342,12 +346,21 @@ final class PracticeJournal {
         } }
     }
 
+    /// Where a Recording's audio lives in Storage.
+    static func storagePath(for recording: Recording) -> String {
+        storagePath(userID: recording.userID, fileName: recording.fileName)
+    }
+
+    private static func storagePath(userID: String, fileName: String) -> String {
+        "users/\(userID)/recordings/\(fileName)"
+    }
+
     private func audioReference(for recording: Recording) -> StorageReference {
         audioReference(userID: recording.userID, fileName: recording.fileName)
     }
 
     private func audioReference(userID: String, fileName: String) -> StorageReference {
-        Storage.storage().reference(withPath: "users/\(userID)/recordings/\(fileName)")
+        Storage.storage().reference(withPath: Self.storagePath(userID: userID, fileName: fileName))
     }
 
     private func cachedAudioURL(for recording: Recording) -> URL {

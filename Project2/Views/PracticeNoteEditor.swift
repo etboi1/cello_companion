@@ -32,7 +32,7 @@ struct PracticeNoteEditor: View {
 
     private struct TrimTarget: Identifiable {
         let recording: Recording
-        let file: URL
+        let audio: RecordedTake
         var id: Recording.ID { recording.id }
     }
     @FocusState private var focusedField: Field?
@@ -121,8 +121,7 @@ struct PracticeNoteEditor: View {
         .errorAlert("Couldn't play recording", message: $playbackError)
         .errorAlert("Couldn't trim recording", message: $trimError)
         .sheet(item: $trimming) { target in
-            TrimSheet(title: target.recording.title, file: target.file,
-                      durationSeconds: target.recording.durationSeconds) { range in
+            TrimSheet(title: target.recording.title, audio: target.audio) { range in
                 trim(target.recording, to: range)
             }
         }
@@ -227,28 +226,29 @@ struct PracticeNoteEditor: View {
             renameText = recording.title
             renamingRecording = recording
         }
-        Button("Trim", systemImage: "timeline.selection") {
+        // Like Save, Trim is unavailable offline (the trimmed audio replaces
+        // the stored file).
+        let isOnline = journal?.isOnline ?? false
+        Button(isOnline ? "Trim" : "Trim (needs a connection)", systemImage: "timeline.selection") {
             startTrimming(recording)
         }
-        .disabled(trimmingRecordingID != nil)
+        .disabled(trimmingRecordingID != nil || !isOnline)
         Button("Delete", systemImage: "trash", role: .destructive) {
             if playingRecordingID == recording.id { recordingPlayer.pause() }
             journal?.deleteInBackground(recording)
         }
     }
 
-    /// Opens the Trim sheet once the Recording's audio is downloaded. Needs a
-    /// connection, since the trimmed audio replaces the stored file.
+    /// Opens the Trim sheet once the Recording's audio is downloaded, using
+    /// the file's real length.
     private func startTrimming(_ recording: Recording) {
         guard let journal else { return }
-        guard journal.isOnline else {
-            trimError = PracticeJournal.OfflineError.cannotTrimRecording.localizedDescription
-            return
-        }
         recordingPlayer.pause()
         Task {
             do {
-                trimming = TrimTarget(recording: recording, file: try await journal.audioFile(for: recording))
+                let file = try await journal.audioFile(for: recording)
+                let audio = RecordedTake(file: file, duration: try await AudioTrimmer.duration(of: file))
+                trimming = TrimTarget(recording: recording, audio: audio)
             } catch {
                 trimError = "\(recording.title) couldn't be loaded: \(error.localizedDescription)"
             }

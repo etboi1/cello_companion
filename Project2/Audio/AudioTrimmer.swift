@@ -5,9 +5,9 @@ import AVFoundation
 nonisolated enum AudioTrimmer {
     enum Failure: Error { case cannotExport }
 
-    /// Writes `range` (in seconds) of `file` to a new .m4a and returns it.
-    /// The original file is left alone.
-    static func trim(_ file: URL, to range: ClosedRange<TimeInterval>) async throws -> URL {
+    /// Writes `range` (in seconds) of `file` to a new .m4a and returns it as
+    /// a Take with its exact length. The original file is left alone.
+    static func trim(_ file: URL, to range: ClosedRange<TimeInterval>) async throws -> RecordedTake {
         let asset = AVURLAsset(url: file)
         guard let export = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else {
             throw Failure.cannotExport
@@ -17,7 +17,7 @@ nonisolated enum AudioTrimmer {
             end: CMTime(seconds: range.upperBound, preferredTimescale: 44_100))
         let output = FileManager.default.temporaryDirectory.appending(path: "trimmed-\(UUID().uuidString).m4a")
         try await export.export(to: output, as: .m4a)
-        return output
+        return RecordedTake(file: output, duration: try await duration(of: output))
     }
 
     /// The length of an audio file in seconds.

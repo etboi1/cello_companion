@@ -20,6 +20,10 @@ struct Recorder: View {
     @State private var isTrimming = false
     @State private var showingTrim = false
     @State private var saveError: String?
+    @State private var trimError: String?
+
+    /// Saving or trimming: the review buttons wait.
+    private var isBusy: Bool { isSaving || isTrimming }
 
     @State private var elapsed: TimeInterval = 0
     @State private var levels: [CGFloat] = Array(repeating: 0.04, count: Self.levelCount)
@@ -93,9 +97,10 @@ struct Recorder: View {
         .navigationTitle("")
         .task(id: phase) { await followRecording() }
         .errorAlert("Couldn't save recording", message: $saveError)
+        .errorAlert("Couldn't trim recording", message: $trimError)
         .sheet(isPresented: $showingTrim) {
             if let take = audio.recording.take {
-                TrimSheet(title: "Recording", file: take.file, durationSeconds: take.duration, onSave: trim)
+                TrimSheet(title: "Recording", audio: take, onSave: trim)
             }
         }
         .alert("Discard this recording?", isPresented: $showingDiscardConfirmation) {
@@ -215,38 +220,26 @@ struct Recorder: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(.red)
-                .disabled(isSaving || isTrimming)
+                .disabled(isBusy)
 
                 Button {
                     takePlayer.pause()
                     showingTrim = true
                 } label: {
-                    if isTrimming {
-                        ProgressView()
-                            .frame(maxWidth: .infinity)
-                            .frame(height: isWide ? 48 : 36)
-                    } else {
-                        actionLabel("Trim", systemImage: "timeline.selection")
-                    }
+                    actionLabel("Trim", systemImage: "timeline.selection", inProgress: isTrimming)
                 }
                 .buttonStyle(.bordered)
-                .disabled(isSaving || isTrimming)
+                .disabled(isBusy)
 
                 Button(action: save) {
-                    if isSaving {
-                        ProgressView()
-                            .frame(maxWidth: .infinity)
-                            .frame(height: isWide ? 48 : 36)
-                    } else {
-                        actionLabel("Save", systemImage: "checkmark")
-                    }
+                    actionLabel("Save", systemImage: "checkmark", inProgress: isSaving)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(isSaving || isTrimming || !canSave)
+                .disabled(isBusy || !canSave)
             }
 
             if !canSave {
-                Label("Saving needs an internet connection.", systemImage: "wifi.slash")
+                Label(PracticeJournal.OfflineError.cannotSaveRecording.localizedDescription, systemImage: "wifi.slash")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -262,13 +255,12 @@ struct Recorder: View {
         Task {
             defer { isTrimming = false }
             do {
-                let file = try await AudioTrimmer.trim(take.file, to: range)
-                let duration = try await AudioTrimmer.duration(of: file)
-                audio.replaceTake(with: RecordedTake(file: file, duration: duration))
-                takePlayer.load(file)
-                elapsed = duration
+                let trimmed = try await AudioTrimmer.trim(take.file, to: range)
+                audio.replaceTake(with: trimmed)
+                takePlayer.load(trimmed.file)
+                elapsed = trimmed.duration
             } catch {
-                saveError = "The recording couldn't be trimmed: \(error.localizedDescription)"
+                trimError = error.localizedDescription
             }
         }
     }
@@ -290,11 +282,19 @@ struct Recorder: View {
         }
     }
 
-    private func actionLabel(_ title: String, systemImage: String) -> some View {
-        Label(title, systemImage: systemImage)
-            .font(isWide ? .title3.weight(.semibold) : .headline)
-            .frame(maxWidth: .infinity)
-            .frame(height: isWide ? 48 : 36)
+    /// A review button's label, or a spinner while its action runs.
+    @ViewBuilder
+    private func actionLabel(_ title: String, systemImage: String, inProgress: Bool = false) -> some View {
+        Group {
+            if inProgress {
+                ProgressView()
+            } else {
+                Label(title, systemImage: systemImage)
+                    .font(isWide ? .title3.weight(.semibold) : .headline)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: isWide ? 48 : 36)
     }
 
     private func circleButton(systemImage: String, label: String, size: CGFloat, tint: Color, action: @escaping () -> Void) -> some View {
@@ -357,140 +357,6 @@ private struct LevelMeter: View {
             .frame(width: geometry.size.width, height: geometry.size.height)
             .animation(.linear(duration: 0.08), value: levels)
         }
-    }
-}
-
-// MARK: - Trim sheet (shared with the Practice Note editor)
-
-/// Lets the user Trim audio off the start and/or end of a Take or Recording,
-/// previewing the part that's kept.
-struct TrimSheet: View {
-    let title: String
-    /// The audio to trim (a local file).
-    let file: URL
-    let durationSeconds: TimeInterval
-    let onSave: (_ range: ClosedRange<TimeInterval>) -> Void
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var start: TimeInterval = 0
-    @State private var end: TimeInterval = 0
-    @State private var preview = AudioFilePlayer()
-
-    private let minimumLength: TimeInterval = 0.5
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 28) {
-                TrimTimeline(duration: durationSeconds, start: start, end: end)
-                    .frame(height: 64)
-
-                HStack {
-                    timeColumn("Start", start)
-                    Spacer()
-                    timeColumn("Length", end - start)
-                    Spacer()
-                    timeColumn("End", end)
-                }
-
-                Button {
-                    preview.isPlaying ? preview.pause() : preview.play(start...end)
-                } label: {
-                    Label(preview.isPlaying ? "Stop Preview" : "Preview", systemImage: preview.isPlaying ? "stop.fill" : "play.fill")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Trim start").font(.subheadline.weight(.medium))
-                    Slider(value: $start, in: 0...max(durationSeconds, minimumLength))
-                        .onChange(of: start) { _, newValue in
-                            if newValue > end - minimumLength { start = max(end - minimumLength, 0) }
-                        }
-                }
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Trim end").font(.subheadline.weight(.medium))
-                    Slider(value: $end, in: 0...max(durationSeconds, minimumLength))
-                        .onChange(of: end) { _, newValue in
-                            if newValue < start + minimumLength { end = min(start + minimumLength, durationSeconds) }
-                        }
-                }
-
-                Spacer()
-            }
-            .padding(20)
-            .navigationTitle("Trim \(title)")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        preview.pause()
-                        onSave(start...end)
-                        dismiss()
-                    }
-                    .disabled(start == 0 && end == durationSeconds)
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
-        .onAppear {
-            start = 0
-            end = durationSeconds
-            preview.load(file)
-        }
-        .onDisappear { preview.pause() }
-    }
-
-    private func timeColumn(_ label: String, _ value: TimeInterval) -> some View {
-        VStack(spacing: 2) {
-            Text(formatDuration(value))
-                .font(.headline.monospacedDigit())
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-}
-
-private struct TrimTimeline: View {
-    let duration: TimeInterval
-    let start: TimeInterval
-    let end: TimeInterval
-
-    var body: some View {
-        GeometryReader { geometry in
-            let width = geometry.size.width
-            let safeDuration = max(duration, 0.001)
-            let startX = width * start / safeDuration
-            let endX = width * end / safeDuration
-
-            ZStack(alignment: .leading) {
-                // Placeholder waveform
-                HStack(spacing: 2) {
-                    ForEach(0..<60, id: \.self) { index in
-                        Capsule()
-                            .fill(Color.secondary.opacity(0.35))
-                            .frame(height: geometry.size.height * (0.25 + 0.6 * abs(sin(Double(index) * 0.7))))
-                    }
-                }
-                .frame(maxHeight: .infinity)
-
-                Rectangle()
-                    .fill(Color.accentColor.opacity(0.18))
-                    .overlay(
-                        Rectangle().strokeBorder(Color.accentColor, lineWidth: 2)
-                    )
-                    .frame(width: max(endX - startX, 2))
-                    .offset(x: startX)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .accessibilityHidden(true)
     }
 }
 

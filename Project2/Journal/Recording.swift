@@ -6,8 +6,9 @@ nonisolated struct Recording: Identifiable, Hashable, Sendable {
     let userID: String
     let practiceNoteID: PracticeNote.ID
     var title: String
-    /// The audio object's name in Storage: `<id>.m4a`.
-    let fileName: String
+    /// The audio object's name in Storage: `<id>.m4a`, or `<id>-<suffix>.m4a`
+    /// after a Trim.
+    var fileName: String
     var durationSeconds: Double
     let createdAt: Date
 

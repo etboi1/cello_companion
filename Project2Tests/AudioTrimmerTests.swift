@@ -35,10 +35,11 @@ struct AudioTrimmerTests {
 
         let trimmed = try await AudioTrimmer.trim(source, to: 1.1...1.9)
 
-        #expect(trimmed != source)
-        #expect(abs(try await AudioTrimmer.duration(of: trimmed) - 0.8) < 0.05)
+        #expect(trimmed.file != source)
+        #expect(abs(trimmed.duration - 0.8) < 0.05)
+        #expect(abs(try await AudioTrimmer.duration(of: trimmed.file) - trimmed.duration) < 0.001)
 
-        let (samples, sampleRate) = try Self.samples(of: trimmed)
+        let (samples, sampleRate) = try Self.samples(of: trimmed.file)
         let detector = PitchDetector(sampleRate: sampleRate)
         let middle = samples.count / 2 - detector.bufferSize / 2
         let detected = try #require(detector.frequency(in: Array(samples[middle..<(middle + detector.bufferSize)])))
@@ -50,7 +51,7 @@ struct AudioTrimmerTests {
 
         let trimmed = try await AudioTrimmer.trim(source, to: 2.1...3.0)
 
-        let (samples, sampleRate) = try Self.samples(of: trimmed)
+        let (samples, sampleRate) = try Self.samples(of: trimmed.file)
         let detector = PitchDetector(sampleRate: sampleRate)
         let detected = try #require(detector.frequency(in: Array(samples.prefix(detector.bufferSize))))
         #expect(abs(Signal.cents(detected, from: 440)) < 10)
