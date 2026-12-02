@@ -71,6 +71,79 @@ struct RecordingTests {
         #expect(try await journal.saveTake(try take(), to: bach).title == "Recording 3")
     }
 
+    @Test func numbersAreNeverReusedEvenAfterDeletingEveryRecording() async throws {
+        let journal = try await journalForNewUser()
+        defer { journal.stopListening() }
+        let practiceNote = try await savedPracticeNote(in: journal)
+        let first = try await journal.saveTake(try take(), to: practiceNote)
+        let second = try await journal.saveTake(try take(), to: practiceNote)
+
+        try await journal.delete(first)
+        try await journal.delete(second)
+        try await eventually { journal.recordings(for: practiceNote).isEmpty }
+
+        #expect(try await journal.saveTake(try take(), to: practiceNote).title == "Recording 3")
+    }
+
+    @Test func numbersAreNeverReusedAfterARenameAndADelete() async throws {
+        let journal = try await journalForNewUser()
+        defer { journal.stopListening() }
+        let practiceNote = try await savedPracticeNote(in: journal)
+        let first = try await journal.saveTake(try take(), to: practiceNote)
+        let second = try await journal.saveTake(try take(), to: practiceNote)
+
+        try await journal.rename(second, to: "Good take")
+        try await journal.delete(first)
+        try await eventually { journal.recordings(for: practiceNote).map(\.title) == ["Good take"] }
+
+        #expect(try await journal.saveTake(try take(), to: practiceNote).title == "Recording 3")
+    }
+
+    @Test func aFailedSaveToANewBlankPracticeNoteLeavesNothingBehind() async throws {
+        let journal = try await journalForNewUser()
+        defer { journal.stopListening() }
+        let blank = journal.newPracticeNote()
+        let missingAudio = RecordedTake(file: URL(filePath: "/nonexistent/take.m4a"), duration: 1)
+
+        await #expect(throws: (any Error).self) { try await journal.saveTake(missingAudio, to: blank) }
+
+        let reloaded = PracticeJournal(userID: blank.userID, connectivity: connection)
+        await reloaded.startListening()
+        defer { reloaded.stopListening() }
+        #expect(reloaded.practiceNotes.isEmpty)
+        #expect(reloaded.recordings.isEmpty)
+    }
+
+    @Test func deletingAPracticeNoteDeletesRecordingsThisDeviceHasNotLoaded() async throws {
+        let journal = try await journalForNewUser()
+        defer { journal.stopListening() }
+        let practiceNote = try await savedPracticeNote(in: journal)
+        let recording = try await journal.saveTake(try take(), to: practiceNote)
+
+        // Another device (or a fresh launch) that hasn't loaded anything yet.
+        let elsewhere = PracticeJournal(userID: practiceNote.userID, connectivity: connection)
+        try await elsewhere.delete(practiceNote)
+
+        try await eventually { journal.recordings.isEmpty && journal.practiceNotes.isEmpty }
+        await #expect(throws: (any Error).self) { try await journal.audioFile(for: recording) }
+    }
+
+    @Test func deletingAPracticeNoteWithRecordingsOfflineIsRefusedAndNothingIsDeleted() async throws {
+        let journal = try await journalForNewUser()
+        defer { journal.stopListening() }
+        let practiceNote = try await savedPracticeNote(in: journal)
+        _ = try await journal.saveTake(try take(), to: practiceNote)
+        try await eventually { journal.recordings(for: practiceNote).count == 1 }
+        connection.isOnline = false
+
+        await #expect(throws: PracticeJournal.OfflineError.cannotDeleteRecordings) {
+            try await journal.delete(practiceNote)
+        }
+
+        #expect(journal.practiceNotes.map(\.id) == [practiceNote.id])
+        #expect(journal.recordings(for: practiceNote).count == 1)
+    }
+
     @Test func aRecordingCanBeRenamed() async throws {
         let journal = try await journalForNewUser()
         defer { journal.stopListening() }
@@ -92,7 +165,7 @@ struct RecordingTests {
         try await journal.delete(remove)
 
         try await eventually { journal.recordings(for: practiceNote).map(\.id) == [keep.id] }
-        await #expect(throws: (any Error).self) { try await journal.audioFile(for: remove, useCache: false) }
+        await #expect(throws: (any Error).self) { try await journal.audioFile(for: remove) }
     }
 
     @Test func deletingAPracticeNoteDeletesItsRecordingsAndTheirAudio() async throws {
@@ -106,7 +179,7 @@ struct RecordingTests {
 
         try await eventually { journal.recordings.isEmpty && journal.practiceNotes.isEmpty }
         for recording in [first, second] {
-            await #expect(throws: (any Error).self) { try await journal.audioFile(for: recording, useCache: false) }
+            await #expect(throws: (any Error).self) { try await journal.audioFile(for: recording) }
         }
     }
 
@@ -116,7 +189,7 @@ struct RecordingTests {
         let practiceNote = try await savedPracticeNote(in: journal)
         connection.isOnline = false
 
-        await #expect(throws: PracticeJournal.SaveError.offline) {
+        await #expect(throws: PracticeJournal.OfflineError.cannotSaveRecording) {
             try await journal.saveTake(try take(), to: practiceNote)
         }
 
@@ -147,7 +220,7 @@ struct RecordingTests {
         let journalB = try await journalForNewUser()
         defer { journalB.stopListening() }
 
-        await #expect(throws: (any Error).self) { try await journalB.audioFile(for: recordingOfA, useCache: false) }
+        await #expect(throws: (any Error).self) { try await journalB.audioFile(for: recordingOfA) }
         await #expect(throws: (any Error).self) { try await journalB.rename(recordingOfA, to: "Mine now") }
         await #expect(throws: (any Error).self) { try await journalB.delete(recordingOfA) }
         await #expect(throws: (any Error).self) { try await journalB.saveTake(try take(), to: practiceNoteOfA) }

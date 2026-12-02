@@ -11,13 +11,14 @@ nonisolated struct Recording: Identifiable, Hashable, Sendable {
     let durationSeconds: Double
     let createdAt: Date
 
+    private static let automaticTitlePrefix = "Recording "
+
     /// "Recording N" for automatic titles.
-    static func automaticTitle(_ number: Int) -> String { "Recording \(number)" }
+    static func automaticTitle(_ number: Int) -> String { "\(automaticTitlePrefix)\(number)" }
 
     /// The N of an automatic title, if this still has one.
     var automaticNumber: Int? {
-        let prefix = "Recording "
-        guard title.hasPrefix(prefix) else { return nil }
-        return Int(title.dropFirst(prefix.count))
+        guard title.hasPrefix(Self.automaticTitlePrefix) else { return nil }
+        return Int(title.dropFirst(Self.automaticTitlePrefix.count))
     }
 }

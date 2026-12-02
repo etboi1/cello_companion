@@ -13,12 +13,15 @@ import FirebaseStorage
 /// must upload.
 @Observable
 final class PracticeJournal {
-    enum SaveError: Error, Equatable, LocalizedError {
-        case offline
+    /// Recording audio lives in Cloud Storage, so these need a connection.
+    enum OfflineError: Error, Equatable, LocalizedError {
+        case cannotSaveRecording
+        case cannotDeleteRecordings
 
         var errorDescription: String? {
             switch self {
-            case .offline: "Saving a recording needs an internet connection."
+            case .cannotSaveRecording: "Saving a recording needs an internet connection."
+            case .cannotDeleteRecordings: "Deleting a Practice Note with recordings needs an internet connection."
             }
         }
     }
@@ -58,6 +61,8 @@ final class PracticeJournal {
     /// createdAt are shared with Recordings).
     private enum Field: String {
         case userID = "userId", title, body, createdAt, updatedAt
+        /// How many Recordings a Practice Note has ever had, for numbering.
+        case recordingsCreated
     }
 
     /// Firestore field names only a Recording document has.
@@ -138,13 +143,8 @@ final class PracticeJournal {
         // still pending) is seen as an update, not a new Practice Note.
         savedContent[practiceNote.id] = SavedContent(title: practiceNote.title, body: practiceNote.body)
         do {
-            try await collection.document(practiceNote.id).setData([
-                Field.userID.rawValue: userID,
-                Field.title.rawValue: practiceNote.title,
-                Field.body.rawValue: practiceNote.body,
-                Field.createdAt.rawValue: Timestamp(date: practiceNote.createdAt),
-                Field.updatedAt.rawValue: Timestamp(date: Date()),
-            ])
+            // Merged, so the Recording counter on the document is kept.
+            try await collection.document(practiceNote.id).setData(practiceNoteFields(practiceNote), merge: true)
         } catch {
             savedContent[practiceNote.id] = previous
             throw error
@@ -152,12 +152,37 @@ final class PracticeJournal {
     }
 
     /// Deletes a Practice Note with all its Recordings and their audio.
+    ///
+    /// Online, the server says which Recordings belong to it (including any
+    /// this device hasn't loaded). Offline, a Practice Note with Recordings
+    /// can't be deleted, because their audio can't be.
     func delete(_ practiceNote: PracticeNote) async throws {
-        for recording in recordings(for: practiceNote) {
+        let toDelete: [Recording]
+        if connectivity.isOnline {
+            toDelete = try await recordingsCollection
+                .whereField(Field.userID.rawValue, isEqualTo: userID)
+                .whereField(RecordingField.practiceNoteID.rawValue, isEqualTo: practiceNote.id)
+                .getDocuments(source: .server)
+                .documents.compactMap(Self.recording(from:))
+        } else {
+            guard recordings(for: practiceNote).isEmpty else { throw OfflineError.cannotDeleteRecordings }
+            toDelete = []
+        }
+        for recording in toDelete {
             try await delete(recording)
         }
         try await collection.document(practiceNote.id).delete()
         savedContent[practiceNote.id] = nil
+    }
+
+    private func practiceNoteFields(_ practiceNote: PracticeNote) -> [String: Any] {
+        [
+            Field.userID.rawValue: userID,
+            Field.title.rawValue: practiceNote.title,
+            Field.body.rawValue: practiceNote.body,
+            Field.createdAt.rawValue: Timestamp(date: practiceNote.createdAt),
+            Field.updatedAt.rawValue: Timestamp(date: Date()),
+        ]
     }
 
     // MARK: Recordings
@@ -167,41 +192,83 @@ final class PracticeJournal {
         recordings.filter { $0.practiceNoteID == practiceNote.id }.sorted { $0.createdAt < $1.createdAt }
     }
 
-    /// Saves a Take as a Recording on `practiceNote`: uploads its audio, then
-    /// writes the Recording with the next automatic title. All or nothing: if
-    /// the document can't be written, the uploaded audio is removed again.
-    /// A new Practice Note is saved first, even if it's still blank, because
-    /// every Recording belongs to one.
+    /// Saves a Take as a Recording on `practiceNote`, all or nothing:
+    ///
+    /// 1. Uploads the audio.
+    /// 2. In one transaction: takes the next number from the Practice Note's
+    ///    counter (so numbers never repeat), creates the Practice Note if it's
+    ///    new (even if blank, since every Recording belongs to one), and writes
+    ///    the Recording.
+    ///
+    /// If the transaction fails, the uploaded audio is removed again, so
+    /// nothing is left half-saved.
     func saveTake(_ take: RecordedTake, to practiceNote: PracticeNote) async throws -> Recording {
-        guard connectivity.isOnline else { throw SaveError.offline }
-        if !isSaved(practiceNote) {
-            try await write(practiceNote)
-        }
+        guard connectivity.isOnline else { throw OfflineError.cannotSaveRecording }
 
         let document = recordingsCollection.document()
-        let recording = Recording(
-            id: document.documentID, userID: userID, practiceNoteID: practiceNote.id,
-            title: Recording.automaticTitle(nextRecordingNumber(for: practiceNote)),
-            fileName: "\(document.documentID).m4a", durationSeconds: take.duration, createdAt: Date())
-
-        let audio = audioReference(for: recording)
+        let fileName = "\(document.documentID).m4a"
+        let createdAt = Date()
+        let audio = audioReference(userID: userID, fileName: fileName)
         let metadata = StorageMetadata()
         metadata.contentType = "audio/mp4"
         _ = try await audio.putFileAsync(from: take.file, metadata: metadata)
+
+        let number: Int
         do {
-            try await document.setData([
-                Field.userID.rawValue: userID,
-                RecordingField.practiceNoteID.rawValue: recording.practiceNoteID,
-                Field.title.rawValue: recording.title,
-                RecordingField.fileName.rawValue: recording.fileName,
-                RecordingField.durationSeconds.rawValue: recording.durationSeconds,
-                Field.createdAt.rawValue: Timestamp(date: recording.createdAt),
-            ])
+            number = try await writeRecording(document, fileName: fileName, duration: take.duration,
+                                               createdAt: createdAt, to: practiceNote)
         } catch {
             try? await audio.delete()
             throw error
         }
-        return recording
+        if savedContent[practiceNote.id] == nil {
+            savedContent[practiceNote.id] = SavedContent(title: practiceNote.title, body: practiceNote.body)
+        }
+        return Recording(id: document.documentID, userID: userID, practiceNoteID: practiceNote.id,
+                         title: Recording.automaticTitle(number), fileName: fileName,
+                         durationSeconds: take.duration, createdAt: createdAt)
+    }
+
+    /// The transaction behind `saveTake`; returns the Recording's number.
+    private func writeRecording(_ document: DocumentReference, fileName: String, duration: TimeInterval,
+                                createdAt: Date, to practiceNote: PracticeNote) async throws -> Int {
+        let practiceNoteRef = collection.document(practiceNote.id)
+        // Practice Notes saved before the counter existed carry on from their
+        // Recordings' numbers.
+        let numbersUsedSoFar = {
+            let existing = recordings(for: practiceNote)
+            return max(existing.compactMap(\.automaticNumber).max() ?? 0, existing.count)
+        }()
+        let newPracticeNote = practiceNoteFields(practiceNote)
+        var recordingFields: [String: Any] = [
+            Field.userID.rawValue: userID,
+            RecordingField.practiceNoteID.rawValue: practiceNote.id,
+            RecordingField.fileName.rawValue: fileName,
+            RecordingField.durationSeconds.rawValue: duration,
+            Field.createdAt.rawValue: Timestamp(date: createdAt),
+        ]
+        let counter = Field.recordingsCreated.rawValue
+
+        let result = try await Firestore.firestore().runTransaction { transaction, errorPointer -> Any? in
+            let snapshot: DocumentSnapshot
+            do {
+                snapshot = try transaction.getDocument(practiceNoteRef)
+            } catch {
+                errorPointer?.pointee = error as NSError
+                return nil
+            }
+            let number = (snapshot.data()?[counter] as? Int ?? numbersUsedSoFar) + 1
+            if snapshot.exists {
+                transaction.updateData([counter: number], forDocument: practiceNoteRef)
+            } else {
+                transaction.setData(newPracticeNote.merging([counter: number]) { $1 }, forDocument: practiceNoteRef)
+            }
+            recordingFields[Field.title.rawValue] = Recording.automaticTitle(number)
+            transaction.setData(recordingFields, forDocument: document)
+            return number
+        }
+        guard let number = result as? Int else { throw OfflineError.cannotSaveRecording }
+        return number
     }
 
     func rename(_ recording: Recording, to title: String) async throws {
@@ -222,9 +289,9 @@ final class PracticeJournal {
 
     /// A local copy of a Recording's audio to play, downloaded once and kept
     /// in the cache.
-    func audioFile(for recording: Recording, useCache: Bool = true) async throws -> URL {
+    func audioFile(for recording: Recording) async throws -> URL {
         let local = cachedAudioURL(for: recording)
-        if useCache, FileManager.default.fileExists(atPath: local.path) { return local }
+        if FileManager.default.fileExists(atPath: local.path) { return local }
         _ = try await audioReference(for: recording).writeAsync(toFile: local)
         return local
     }
@@ -241,16 +308,12 @@ final class PracticeJournal {
         } }
     }
 
-    /// One more than the highest number used on this Practice Note, so
-    /// deleting a Recording never makes a number repeat.
-    private func nextRecordingNumber(for practiceNote: PracticeNote) -> Int {
-        let existing = recordings(for: practiceNote)
-        let highest = existing.compactMap(\.automaticNumber).max() ?? 0
-        return max(highest, existing.count) + 1
+    private func audioReference(for recording: Recording) -> StorageReference {
+        audioReference(userID: recording.userID, fileName: recording.fileName)
     }
 
-    private func audioReference(for recording: Recording) -> StorageReference {
-        Storage.storage().reference(withPath: "users/\(recording.userID)/recordings/\(recording.fileName)")
+    private func audioReference(userID: String, fileName: String) -> StorageReference {
+        Storage.storage().reference(withPath: "users/\(userID)/recordings/\(fileName)")
     }
 
     private func cachedAudioURL(for recording: Recording) -> URL {

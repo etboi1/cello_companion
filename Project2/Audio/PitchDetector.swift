@@ -20,7 +20,7 @@ nonisolated struct PitchDetector: Sendable {
     /// YIN's dip threshold: lower is stricter about what counts as pitched.
     private static let threshold: Float = 0.15
     /// A dip already this good is taken as the period; only weaker ones are
-    /// checked against twice and three times the lag.
+    /// checked against twice the lag.
     private static let octaveCheckFloor: Float = 0.02
     /// How much better a longer lag must fit to win.
     private static let octaveCheckRatio: Float = 0.2
@@ -28,6 +28,8 @@ nonisolated struct PitchDetector: Sendable {
     /// is a low-string one, and at high Pitches a period that falls between
     /// samples would make a longer lag look better than it is.
     private static let octaveCheckBelowHz = 400.0
+    /// The octave check never lands below this: just under C2 at A4 = 415.
+    private static let lowestOctaveCheckResultHz = 60.0
 
     private let minLag: Int
     private let maxLag: Int
@@ -74,16 +76,15 @@ nonisolated struct PitchDetector: Sendable {
 
         // A low cello string can have a fundamental much weaker than its
         // second harmonic, so the first dip is at half the true period. If
-        // twice (or three times) the lag fits far better, that's the pitch.
+        // twice the lag fits far better, that's the pitch, as long as it
+        // stays within Detect's range.
         if normalized[lag] > Self.octaveCheckFloor, sampleRate / Double(lag) < Self.octaveCheckBelowHz {
-            for multiple in [2, 3] {
-                let center = lag * multiple
-                guard center + center / 20 <= maxLag else { continue }
-                let window = (center - center / 20)...(center + center / 20)
+            let center = lag * 2
+            let window = (center - center / 20)...(center + center / 20)
+            if window.upperBound <= maxLag, sampleRate / Double(window.upperBound) >= Self.lowestOctaveCheckResultHz {
                 let best = window.min { normalized[$0] < normalized[$1] }!
                 if normalized[best] < normalized[lag] * Self.octaveCheckRatio {
                     lag = best
-                    break
                 }
             }
         }

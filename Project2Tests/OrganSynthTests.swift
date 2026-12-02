@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Project2
 
-struct OrganVoiceTests {
+struct OrganSynthTests {
     static let sampleRate = 48_000.0
 
     /// The biggest jump between neighbouring samples: a click shows up as a
@@ -12,7 +12,7 @@ struct OrganVoiceTests {
     }
 
     static func steadyLargestStep(at frequency: Double) -> Float {
-        var voice = OrganVoice(sampleRate: sampleRate)
+        var voice = OrganSynth(sampleRate: sampleRate)
         voice.start(frequency: frequency)
         _ = voice.render(frameCount: 9_600)          // settle
         return largestStep(voice.render(frameCount: 4_800))
@@ -24,7 +24,7 @@ struct OrganVoiceTests {
     ])
     func theOrganSoundsAtTheDronePitch(pitch: Pitch) throws {
         let frequency = pitch.frequency(reference: 440)
-        var voice = OrganVoice(sampleRate: Self.sampleRate)
+        var voice = OrganSynth(sampleRate: Self.sampleRate)
         voice.start(frequency: frequency)
         _ = voice.render(frameCount: 9_600)          // past the fade-in
 
@@ -35,7 +35,7 @@ struct OrganVoiceTests {
 
     @Test func changingPitchGlidesWithoutAClick() {
         let a3 = 220.0, e4 = 329.628
-        var voice = OrganVoice(sampleRate: Self.sampleRate)
+        var voice = OrganSynth(sampleRate: Self.sampleRate)
         voice.start(frequency: a3)
         _ = voice.render(frameCount: 9_600)
 
@@ -46,7 +46,7 @@ struct OrganVoiceTests {
     }
 
     @Test func startingFadesInWithoutAClick() {
-        var voice = OrganVoice(sampleRate: Self.sampleRate)
+        var voice = OrganSynth(sampleRate: Self.sampleRate)
         voice.start(frequency: 220)
         let opening = voice.render(frameCount: 4_800)
 
@@ -55,7 +55,7 @@ struct OrganVoiceTests {
     }
 
     @Test func stoppingFadesOutToSilence() {
-        var voice = OrganVoice(sampleRate: Self.sampleRate)
+        var voice = OrganSynth(sampleRate: Self.sampleRate)
         voice.start(frequency: 220)
         _ = voice.render(frameCount: 9_600)
         #expect(!voice.isSilent)

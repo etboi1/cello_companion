@@ -16,5 +16,5 @@
 
 ## Comments
 
-- Implemented. Recording numbers never repeat on a Practice Note (after deleting Recording 1 of 2, the next is Recording 3). Saving to a brand-new blank Practice Note saves the Practice Note too. Security tests were checked by loosening the Firestore and Storage rules: they then fail.
+- Implemented. Each Practice Note keeps a running count of its Recordings, so numbers never repeat, even after deleting every Recording or renaming one. Saving is all or nothing: the audio uploads first, then one transaction takes the number, creates the Practice Note if it's new (even if blank), and writes the Recording; if that fails, the audio is removed. Deleting a Practice Note asks the server for its Recordings (including ones this device hasn't loaded); offline, a Practice Note with Recordings can't be deleted. Security tests were checked by loosening the Firestore and Storage rules: they then fail.
 - Still to check by hand: recording, saving, playing, renaming, and deleting in the Simulator or on a device, and Save showing "needs an internet connection" with the network off.

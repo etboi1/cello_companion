@@ -1,9 +1,9 @@
 import Foundation
 
-/// A synthesized organ tone for the Drone: a handful of harmonics, like an
+/// A synthesized organ sound for the Drone: a handful of harmonics, like an
 /// organ's drawbars, with smooth fades and glides so starting, stopping, and
 /// changing Pitch never click. Pure; the audio engine calls `render`.
-nonisolated struct OrganVoice: Sendable {
+nonisolated struct OrganSynth: Sendable {
     let sampleRate: Double
 
     /// Relative strength of harmonics 1, 2, 3…

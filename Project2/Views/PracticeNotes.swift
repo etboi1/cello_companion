@@ -80,22 +80,11 @@ private struct PracticeNotesList: View {
                 accountMenu
             }
         }
-        .alert("Couldn't Update Practice Note", isPresented: Binding(
-            get: { journal?.writeFailure != nil },
-            set: { if !$0 { journal?.dismissWriteFailure() } }
-        )) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(journal?.writeFailure ?? "")
-        }
-        .alert("Couldn't log out", isPresented: Binding(
-            get: { logOutError != nil },
-            set: { if !$0 { logOutError = nil } }
-        )) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(logOutError ?? "")
-        }
+        .errorAlert("Couldn't Update Practice Note", message: Binding(
+            get: { journal?.writeFailure },
+            set: { if $0 == nil { journal?.dismissWriteFailure() } }
+        ))
+        .errorAlert("Couldn't log out", message: $logOutError)
     }
 
     private func row(for practiceNote: PracticeNote) -> some View {

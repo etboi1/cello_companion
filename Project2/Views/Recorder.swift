@@ -21,7 +21,7 @@ struct Recorder: View {
 
     @State private var elapsed: TimeInterval = 0
     @State private var levels: [CGFloat] = Array(repeating: 0.04, count: Self.levelCount)
-    @State private var takePlayer = TakePlayer()
+    @State private var takePlayer = AudioFilePlayer()
 
     @State private var showingDiscardConfirmation = false
     @Environment(\.isWideLayout) private var isWide
@@ -90,14 +90,7 @@ struct Recorder: View {
         .navigationBarBackButtonHidden(true)
         .navigationTitle("")
         .task(id: phase) { await followRecording() }
-        .alert("Couldn't save recording", isPresented: Binding(
-            get: { saveError != nil },
-            set: { if !$0 { saveError = nil } }
-        )) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(saveError ?? "")
-        }
+        .errorAlert("Couldn't save recording", message: $saveError)
         .alert("Discard this recording?", isPresented: $showingDiscardConfirmation) {
             Button("Discard", role: .destructive) {
                 takePlayer.pause()

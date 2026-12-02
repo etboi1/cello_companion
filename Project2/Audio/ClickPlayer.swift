@@ -57,7 +57,8 @@ private nonisolated final class ClickRenderer: SourceRenderer {
     func render(into output: UnsafeMutableBufferPointer<Float>) {
         for index in output.indices { output[index] = 0 }
         let sounds = self.sounds
-        state.withLock { state in
+        // Unchecked: the buffer is only used inside this synchronous call.
+        state.withLockUnchecked { state in
             guard state.schedule != nil else { state.ringing = []; return }
             // Finish clicks still ringing from the last block.
             state.ringing = state.ringing.compactMap { ringing in

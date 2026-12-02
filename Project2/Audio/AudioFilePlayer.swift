@@ -1,9 +1,10 @@
 import AVFoundation
 import Observation
 
-/// Plays back a finished take on the recorder screen.
+/// Plays an audio file: a finished Take on the recorder screen, or a saved
+/// Recording on its Practice Note.
 @Observable
-final class TakePlayer {
+final class AudioFilePlayer {
     private(set) var isPlaying = false
     private(set) var duration: TimeInterval = 0
     /// Playback position in seconds; set it to seek.

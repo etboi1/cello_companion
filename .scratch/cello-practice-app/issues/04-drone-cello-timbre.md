@@ -1,6 +1,6 @@
 # 04: Cello Drone timbre
 
-**What to build:** Add the cello Drone timbre, played from the recorded cello samples and limited to C2–B5. Selecting "cello" in Play Drone plays a steady, loop-sustained cello tone at the chosen Pitch, following the Reference pitch, with the octave stepper capped at octave 5.
+**What to build:** Add the cello Drone timbre, played from the recorded cello samples and limited to C2–B5. Selecting "cello" in Play Drone plays a steady, loop-sustained cello Drone at the chosen Pitch, following the Reference pitch, with the octave stepper capped at octave 5.
 
 **Blocked by:** 03
 
@@ -16,7 +16,7 @@
 
 **Acceptance criteria:**
 
-- [x] Selecting the cello Drone timbre plays a sustained tone that loops seamlessly (no audible click or gap)
+- [x] Selecting the cello Drone timbre plays a sustained Drone that loops seamlessly (no audible click or gap)
 - [x] Every Pitch C2–B5 plays from its nearest sample, pitch-shifted, at the correct frequency for the current Reference pitch
 - [x] The octave stepper is limited to octaves 2–5 when the cello timbre is selected (no C6), and an out-of-range selection is clamped when switching from organ
 - [x] A missing or unreadable sample fails gracefully (the Drone doesn't crash the app)

@@ -2,11 +2,11 @@ import Foundation
 import Testing
 @testable import Project2
 
-struct CelloVoiceTests {
+struct CelloSamplerTests {
     static let sampleRate = 48_000.0
 
-    static func voice(playing pitch: Pitch, reference: Double = 440) throws -> CelloVoice {
-        var voice = CelloVoice(sampleRate: sampleRate)
+    static func voice(playing pitch: Pitch, reference: Double = 440) throws -> CelloSampler {
+        var voice = CelloSampler(sampleRate: sampleRate)
         voice.start(try CelloSample.load(for: pitch), pitch: pitch, reference: reference)
         return voice
     }

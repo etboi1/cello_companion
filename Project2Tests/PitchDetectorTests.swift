@@ -52,6 +52,24 @@ struct PitchDetectorTests {
         }
     }
 
+    /// The low-string octave check must not pull ordinary mid-range playing
+    /// down an octave (or a twelfth): noisy, harmonic-rich tones C3–G4 at the
+    /// app's 48 kHz, with several noise patterns.
+    @Test(arguments: [130.813, 146.832, 164.814, 196.0, 220.0, 261.626, 329.628, 391.995])
+    func noisyMidRangeTonesAreNotReadAnOctaveLow(frequency: Double) throws {
+        let detector = PitchDetector(sampleRate: 48_000)
+        for (partials, seed) in [([1, 0.9, 0.7, 0.55, 0.4, 0.3], UInt64(1)),
+                                 ([0.5, 1, 0.6, 0.3], UInt64(2)),
+                                 ([1, 0.4, 0.8, 0.2, 0.3], UInt64(3))] {
+            let tone = Signal.tone(frequency, partials: partials, sampleRate: 48_000, count: detector.bufferSize)
+            let noise = Signal.noise(count: detector.bufferSize, seed: seed)
+            let noisy = zip(tone, noise).map { $0 + 0.1 * $1 }      // about 20 dB below the tone
+
+            let detected = try #require(detector.frequency(in: noisy), "\(frequency) Hz, seed \(seed)")
+            #expect(abs(Signal.cents(detected, from: frequency)) < 10, "\(frequency) Hz, seed \(seed): heard \(detected)")
+        }
+    }
+
     @Test func silenceHasNoPitch() {
         let detector = PitchDetector(sampleRate: 48_000)
         #expect(detector.frequency(in: [Float](repeating: 0, count: detector.bufferSize)) == nil)
@@ -76,8 +94,8 @@ enum Signal {
     }
 
     /// Deterministic white noise.
-    static func noise(count: Int) -> [Float] {
-        var state: UInt64 = 0x9E37_79B9_7F4A_7C15
+    static func noise(count: Int, seed: UInt64 = 0) -> [Float] {
+        var state: UInt64 = 0x9E37_79B9_7F4A_7C15 &+ seed &* 0x2545_F491_4F6C_DD1D
         return (0..<count).map { _ in
             state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
             let unit = Float(state >> 40) / Float(1 << 24)   // 0..<1

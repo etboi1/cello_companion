@@ -22,7 +22,7 @@ struct PracticeNoteEditor: View {
     @State private var showingDeleteConfirmation = false
     /// The Recording loaded into `recordingPlayer`, while it plays.
     @State private var playingRecordingID: Recording.ID?
-    @State private var recordingPlayer = TakePlayer()
+    @State private var recordingPlayer = AudioFilePlayer()
     @State private var playbackError: String?
     @State private var renamingRecording: Recording?
     @State private var renameText = ""
@@ -109,14 +109,7 @@ struct PracticeNoteEditor: View {
             Button("Save") { applyRename() }
             Button("Cancel", role: .cancel) {}
         }
-        .alert("Couldn't play recording", isPresented: Binding(
-            get: { playbackError != nil },
-            set: { if !$0 { playbackError = nil } }
-        )) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(playbackError ?? "")
-        }
+        .errorAlert("Couldn't play recording", message: $playbackError)
         .onChange(of: recordingPlayer.isPlaying) { _, isPlaying in
             if !isPlaying { playingRecordingID = nil }
         }

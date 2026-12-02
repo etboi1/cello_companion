@@ -4,7 +4,7 @@ import Foundation
 /// looping its steady stretch. Changing to a Pitch on the same sample glides;
 /// changing to another sample crossfades. Pure; the audio engine calls
 /// `render`.
-nonisolated struct CelloVoice: Sendable {
+nonisolated struct CelloSampler: Sendable {
     let sampleRate: Double
 
     private static let outputLevel: Float = 0.8

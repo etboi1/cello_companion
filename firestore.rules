@@ -10,7 +10,11 @@ service cloud.firestore {
     // Practice Notes: only the owner can read, create, change, or delete
     // them, and the owner can't be changed.
     match /practiceNotes/{practiceNoteId} {
-      allow read, delete: if request.auth != null
+      // Reading one that doesn't exist yet is allowed (it reveals nothing);
+      // saving a Recording to a new Practice Note checks for it.
+      allow read: if request.auth != null
+        && (resource == null || resource.data.userId == request.auth.uid);
+      allow delete: if request.auth != null
         && resource.data.userId == request.auth.uid;
       allow create: if request.auth != null
         && request.resource.data.userId == request.auth.uid;
@@ -20,15 +24,16 @@ service cloud.firestore {
     }
 
     // Recordings: only the owner can read, change, or delete them; a new
-    // Recording must belong to one of the owner's Practice Notes; the owner
-    // and Practice Note can't be changed.
+    // Recording must belong to one of the owner's Practice Notes (as it will
+    // be after the same transaction, which may create it); the owner and
+    // Practice Note can't be changed.
     match /recordings/{recordingId} {
       allow read, delete: if request.auth != null
         && resource.data.userId == request.auth.uid;
       allow create: if request.auth != null
         && request.resource.data.userId == request.auth.uid
-        && exists(/databases/$(database)/documents/practiceNotes/$(request.resource.data.practiceNoteId))
-        && get(/databases/$(database)/documents/practiceNotes/$(request.resource.data.practiceNoteId)).data.userId == request.auth.uid;
+        && existsAfter(/databases/$(database)/documents/practiceNotes/$(request.resource.data.practiceNoteId))
+        && getAfter(/databases/$(database)/documents/practiceNotes/$(request.resource.data.practiceNoteId)).data.userId == request.auth.uid;
       allow update: if request.auth != null
         && resource.data.userId == request.auth.uid
         && request.resource.data.userId == request.auth.uid
