@@ -45,6 +45,15 @@ enum FirebaseSetup {
         }
         FirebaseApp.configure()
         #endif
+
+        enableOfflinePersistence()
+    }
+
+    /// Keeps Practice Notes readable and editable offline; changes sync later.
+    private static func enableOfflinePersistence() {
+        let settings = Firestore.firestore().settings
+        settings.cacheSettings = PersistentCacheSettings()
+        Firestore.firestore().settings = settings
     }
 
     #if DEBUG

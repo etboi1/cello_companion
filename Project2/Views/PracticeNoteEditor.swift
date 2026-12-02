@@ -1,20 +1,23 @@
 import SwiftUI
 
-// UI only. Autosave on back, the empty-note discard rule, and the cascading
-// delete belong to the Practice Journal (not built yet); edits here live only
-// in view state.
+// Saves through the Practice Journal whenever the editor goes off screen (tap
+// back, or opening the recorder); the journal discards a new Practice Note
+// that's still blank. Recordings are still UI-only until ticket 11.
 
-struct PracticeNote: View {
-    /// The Practice Note's id, or `SamplePracticeNotes.newNoteID` for a new one.
-    var note: String
+struct PracticeNoteEditor: View {
+    /// The Practice Note as it was when opened (new ones are unsaved).
+    let practiceNote: PracticeNote
 
     @EnvironmentObject private var router: Router
+    @Environment(PracticeJournal.self) private var journal: PracticeJournal?
 
     @State private var title: String
     @State private var bodyText: String
-    @State private var recordings: [SampleRecording]
-    private let createdAt: Date
-    private let isNew: Bool
+    @State private var recordings: [SampleRecording] = []
+    /// Not in the journal's list yet when opened.
+    @State private var isNew = false
+    /// Set once deleted, so leaving the editor doesn't save it again.
+    @State private var isDeleted = false
 
     @State private var showingDeleteConfirmation = false
     @State private var playingRecordingID: SampleRecording.ID?
@@ -26,20 +29,16 @@ struct PracticeNote: View {
 
     private enum Field { case title, body }
 
-    init(note: String) {
-        self.note = note
-        let existing = SamplePracticeNotes.note(id: note)
-        isNew = existing == nil
-        createdAt = existing?.createdAt ?? Date()
-        _title = State(initialValue: existing?.title ?? "")
-        _bodyText = State(initialValue: existing?.body ?? "")
-        _recordings = State(initialValue: existing?.recordings ?? [])
+    init(practiceNote: PracticeNote) {
+        self.practiceNote = practiceNote
+        _title = State(initialValue: practiceNote.title)
+        _bodyText = State(initialValue: practiceNote.body)
     }
 
     var body: some View {
         FillingScrollView(alignment: .top) { size in
             VStack(alignment: .leading, spacing: isWide ? 20 : 16) {
-                Text(createdAt.formatted(date: .complete, time: .shortened))
+                Text(practiceNote.createdAt.formatted(date: .complete, time: .shortened))
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -82,7 +81,7 @@ struct PracticeNote: View {
             }
             .padding(isWide ? 32 : 20)
         }
-        .navigationTitle(isNew ? "New Note" : "Practice Note")
+        .navigationTitle(isNew ? "New Practice Note" : "Practice Note")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -94,7 +93,7 @@ struct PracticeNote: View {
             }
         }
         .alert("Delete this Practice Note?", isPresented: $showingDeleteConfirmation) {
-            Button("Delete", role: .destructive) { router.pop() }
+            Button("Delete", role: .destructive, action: delete)
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(deleteWarning)
@@ -112,8 +111,46 @@ struct PracticeNote: View {
             }
         }
         .onAppear {
+            isNew = !(journal?.practiceNotes.contains { $0.id == practiceNote.id } ?? false)
             if isNew { focusedField = .title }
         }
+        .onDisappear(perform: save)
+    }
+
+    // MARK: Saving
+
+    private var edited: PracticeNote {
+        var edited = practiceNote
+        edited.title = title
+        edited.body = bodyText
+        return edited
+    }
+
+    private func save() {
+        guard !isDeleted, let journal else { return }
+        let edited = edited
+        Task {
+            do {
+                try await journal.save(edited)
+            } catch {
+                print("PracticeNoteEditor: couldn't save Practice Note \(edited.id): \(error)")
+            }
+        }
+    }
+
+    private func delete() {
+        isDeleted = true
+        if let journal, !isNew {
+            let practiceNote = practiceNote
+            Task {
+                do {
+                    try await journal.delete(practiceNote)
+                } catch {
+                    print("PracticeNoteEditor: couldn't delete Practice Note \(practiceNote.id): \(error)")
+                }
+            }
+        }
+        router.pop()
     }
 
     // MARK: Recordings
@@ -245,7 +282,20 @@ func formatDuration(_ seconds: Double) -> String {
     return String(format: "%d:%02d", total / 60, total % 60)
 }
 
+/// A Recording as the editor shows it; replaced by the real Recording model in
+/// ticket 11.
+struct SampleRecording: Identifiable, Hashable {
+    let id: String
+    var title: String
+    var durationSeconds: Double
+}
+
 #Preview {
-    NavigationStack { PracticeNote(note: "1") }
-        .environmentObject(Router())
+    NavigationStack {
+        PracticeNoteEditor(practiceNote: PracticeNote(
+            id: "preview", userID: "preview", title: "Bach Suite No. 1 Prelude",
+            body: "Worked bars 1–22 slowly with the drone on G.",
+            createdAt: .now, updatedAt: .now))
+    }
+    .environmentObject(Router())
 }

@@ -2,7 +2,10 @@ import SwiftUI
 
 struct RootView: View {
     @EnvironmentObject var router: Router
+    @Environment(AccountService.self) private var accounts
     @State private var isWideLayout = false
+    /// The logged-in user's Practice Journal; nil when logged out.
+    @State private var journal: PracticeJournal?
 
     private var showsBottomBar: Bool {
         if router.path.isEmpty {
@@ -31,7 +34,7 @@ struct RootView: View {
                 }
                 .navigationDestination(for: AppDestination.self) { destination in
                     switch destination {
-                    case .practiceNote(let note): PracticeNote(note: note)
+                    case .practiceNote(let practiceNote): PracticeNoteEditor(practiceNote: practiceNote)
                     case .recorder: Recorder()
                     default: EmptyView()   // see note below
                     }
@@ -40,5 +43,15 @@ struct RootView: View {
         .animation(.default, value: showsBottomBar)
         .onGeometryChange(for: Bool.self) { $0.size.isWideLayout } action: { isWideLayout = $0 }
         .environment(\.isWideLayout, isWideLayout)
+        .environment(journal)
+        .task(id: accounts.currentAccount?.uid) {
+            // One journal per logged-in user, replaced on log in / log out.
+            journal?.stopListening()
+            journal = nil
+            guard let uid = accounts.currentAccount?.uid else { return }
+            let newJournal = PracticeJournal(userID: uid)
+            journal = newJournal
+            await newJournal.startListening()
+        }
     }
 }
