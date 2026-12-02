@@ -15,6 +15,8 @@ final class AudioFilePlayer {
     @ObservationIgnored private var player: AVAudioPlayer?
     @ObservationIgnored private var isUpdatingPosition = false
     @ObservationIgnored private var ticker: Task<Void, Never>?
+    /// Where playback stops, when previewing part of the file.
+    @ObservationIgnored private var stopPosition: TimeInterval?
 
     func load(_ file: URL) {
         player = try? AVAudioPlayer(contentsOf: file)
@@ -26,10 +28,24 @@ final class AudioFilePlayer {
         isPlaying ? pause() : play()
     }
 
+    /// Plays just `range` (seconds), e.g. to preview a Trim.
+    func play(_ range: ClosedRange<TimeInterval>) {
+        guard let player else { return }
+        player.currentTime = range.lowerBound
+        stopPosition = range.upperBound
+        startPlaying()
+    }
+
     func play() {
         guard let player else { return }
-        try? AudioSession.activate()
+        stopPosition = nil
         if player.currentTime >= player.duration - 0.05 { player.currentTime = 0 }
+        startPlaying()
+    }
+
+    private func startPlaying() {
+        guard let player else { return }
+        try? AudioSession.activate()
         player.play()
         isPlaying = true
         ticker = Task { [weak self] in
@@ -51,6 +67,6 @@ final class AudioFilePlayer {
         isUpdatingPosition = true
         position = player.currentTime
         isUpdatingPosition = false
-        if !player.isPlaying { pause() }
+        if !player.isPlaying || (stopPosition.map { player.currentTime >= $0 } ?? false) { pause() }
     }
 }

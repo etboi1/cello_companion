@@ -344,6 +344,19 @@ struct AudioCoordinatorTests {
         #expect(audio.recording == .none)
     }
 
+    @Test func trimmingATakeReplacesItAndDeletesTheOriginal() async throws {
+        await audio.startRecording()
+        recorder.capturedSeconds = 30
+        audio.stopRecording()
+        let original = try #require(audio.recording.take)
+        let trimmedFile = URL(filePath: "/tmp/trimmed.m4a")
+
+        audio.replaceTake(with: RecordedTake(file: trimmedFile, duration: 22.5))
+
+        #expect(audio.recording.take == RecordedTake(file: trimmedFile, duration: 22.5))
+        #expect(recorder.deletedFiles == [original.file])
+    }
+
     @Test func detectCannotStartDuringARecording() async {
         await audio.startRecording()
         await audio.detectViewAppeared()

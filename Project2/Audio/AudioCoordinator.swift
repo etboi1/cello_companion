@@ -333,6 +333,16 @@ final class AudioCoordinator {
         clearTake()
     }
 
+    /// After a Take is trimmed: the trimmed file replaces it, and the
+    /// original file is deleted.
+    func replaceTake(with trimmed: RecordedTake) {
+        guard let original = recording.take else { return }
+        recording = .stopped(trimmed)
+        if original.file != trimmed.file {
+            recorder.delete(original.file)
+        }
+    }
+
     private func clearTake() {
         if let take = recording.take {
             recorder.delete(take.file)

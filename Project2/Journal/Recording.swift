@@ -8,7 +8,7 @@ nonisolated struct Recording: Identifiable, Hashable, Sendable {
     var title: String
     /// The audio object's name in Storage: `<id>.m4a`.
     let fileName: String
-    let durationSeconds: Double
+    var durationSeconds: Double
     let createdAt: Date
 
     private static let automaticTitlePrefix = "Recording "

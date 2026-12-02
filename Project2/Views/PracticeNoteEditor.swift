@@ -2,8 +2,7 @@ import SwiftUI
 
 // Saves through the Practice Journal whenever the editor goes off screen (tap
 // back, or opening the recorder); the journal discards a new Practice Note
-// that's still blank. Recordings come from the journal; Trim follows in
-// ticket 12.
+// that's still blank. Recordings come from the journal.
 
 struct PracticeNoteEditor: View {
     /// The Practice Note as it was when opened (new ones are unsaved).
@@ -26,6 +25,16 @@ struct PracticeNoteEditor: View {
     @State private var playbackError: String?
     @State private var renamingRecording: Recording?
     @State private var renameText = ""
+    /// The Recording being trimmed and its downloaded audio.
+    @State private var trimming: TrimTarget?
+    @State private var trimmingRecordingID: Recording.ID?
+    @State private var trimError: String?
+
+    private struct TrimTarget: Identifiable {
+        let recording: Recording
+        let file: URL
+        var id: Recording.ID { recording.id }
+    }
     @FocusState private var focusedField: Field?
     @Environment(\.isWideLayout) private var isWide
 
@@ -110,6 +119,13 @@ struct PracticeNoteEditor: View {
             Button("Cancel", role: .cancel) {}
         }
         .errorAlert("Couldn't play recording", message: $playbackError)
+        .errorAlert("Couldn't trim recording", message: $trimError)
+        .sheet(item: $trimming) { target in
+            TrimSheet(title: target.recording.title, file: target.file,
+                      durationSeconds: target.recording.durationSeconds) { range in
+                trim(target.recording, to: range)
+            }
+        }
         .onChange(of: recordingPlayer.isPlaying) { _, isPlaying in
             if !isPlaying { playingRecordingID = nil }
         }
@@ -183,7 +199,7 @@ struct PracticeNoteEditor: View {
                 Text(recording.title)
                     .font(isWide ? .title3 : .body)
                     .lineLimit(1)
-                Text(formatDuration(recording.durationSeconds))
+                Text(trimmingRecordingID == recording.id ? "Trimming…" : formatDuration(recording.durationSeconds))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
@@ -211,9 +227,44 @@ struct PracticeNoteEditor: View {
             renameText = recording.title
             renamingRecording = recording
         }
+        Button("Trim", systemImage: "timeline.selection") {
+            startTrimming(recording)
+        }
+        .disabled(trimmingRecordingID != nil)
         Button("Delete", systemImage: "trash", role: .destructive) {
             if playingRecordingID == recording.id { recordingPlayer.pause() }
             journal?.deleteInBackground(recording)
+        }
+    }
+
+    /// Opens the Trim sheet once the Recording's audio is downloaded. Needs a
+    /// connection, since the trimmed audio replaces the stored file.
+    private func startTrimming(_ recording: Recording) {
+        guard let journal else { return }
+        guard journal.isOnline else {
+            trimError = PracticeJournal.OfflineError.cannotTrimRecording.localizedDescription
+            return
+        }
+        recordingPlayer.pause()
+        Task {
+            do {
+                trimming = TrimTarget(recording: recording, file: try await journal.audioFile(for: recording))
+            } catch {
+                trimError = "\(recording.title) couldn't be loaded: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func trim(_ recording: Recording, to range: ClosedRange<TimeInterval>) {
+        guard let journal else { return }
+        trimmingRecordingID = recording.id
+        Task {
+            defer { trimmingRecordingID = nil }
+            do {
+                _ = try await journal.trim(recording, to: range)
+            } catch {
+                trimError = error.localizedDescription
+            }
         }
     }
 

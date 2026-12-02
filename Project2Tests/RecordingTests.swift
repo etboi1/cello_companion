@@ -144,6 +144,64 @@ struct RecordingTests {
         #expect(journal.recordings(for: practiceNote).count == 1)
     }
 
+    // MARK: Trim
+
+    /// The stored audio, read straight from Storage (not the local cache).
+    private func storedDuration(of recording: Recording) async throws -> TimeInterval {
+        let data = try await Storage.storage()
+            .reference(withPath: "users/\(recording.userID)/recordings/\(recording.fileName)")
+            .data(maxSize: 20 * 1024 * 1024)
+        let file = FileManager.default.temporaryDirectory.appending(path: "stored-\(UUID().uuidString).m4a")
+        try data.write(to: file)
+        return try await AudioTrimmer.duration(of: file)
+    }
+
+    private func savedThreeSecondRecording(in journal: PracticeJournal) async throws -> (PracticeNote, Recording) {
+        let practiceNote = try await savedPracticeNote(in: journal)
+        let take = RecordedTake(file: try AudioTrimmerTests.threePitchFile(), duration: 3)
+        return (practiceNote, try await journal.saveTake(take, to: practiceNote))
+    }
+
+    @Test func trimmingASavedRecordingReplacesItsAudioAndDuration() async throws {
+        let journal = try await journalForNewUser()
+        defer { journal.stopListening() }
+        let (practiceNote, recording) = try await savedThreeSecondRecording(in: journal)
+
+        let trimmed = try await journal.trim(recording, to: 1.1...1.9)
+
+        #expect(abs(trimmed.durationSeconds - 0.8) < 0.05)
+        try await eventually { abs((journal.recordings(for: practiceNote).first?.durationSeconds ?? 0) - 0.8) < 0.05 }
+        #expect(abs(try await storedDuration(of: recording) - 0.8) < 0.05)
+        // Playing it afterwards plays the trimmed audio.
+        #expect(abs(try await AudioTrimmer.duration(of: journal.audioFile(for: recording)) - 0.8) < 0.05)
+    }
+
+    @Test func offlineTrimmingIsRefusedAndNothingChanges() async throws {
+        let journal = try await journalForNewUser()
+        defer { journal.stopListening() }
+        let (practiceNote, recording) = try await savedThreeSecondRecording(in: journal)
+        connection.isOnline = false
+
+        await #expect(throws: PracticeJournal.OfflineError.cannotTrimRecording) {
+            try await journal.trim(recording, to: 1.1...1.9)
+        }
+
+        #expect(journal.recordings(for: practiceNote).first?.durationSeconds == 3)
+        #expect(abs(try await storedDuration(of: recording) - 3) < 0.05)
+    }
+
+    @Test func aUserCannotTrimAnotherUsersRecording() async throws {
+        let journalA = try await journalForNewUser()
+        let (_, recordingOfA) = try await savedThreeSecondRecording(in: journalA)
+        journalA.stopListening()
+        try accounts.logOut()
+
+        let journalB = try await journalForNewUser()
+        defer { journalB.stopListening() }
+
+        await #expect(throws: (any Error).self) { try await journalB.trim(recordingOfA, to: 0.5...1.5) }
+    }
+
     @Test func aRecordingCanBeRenamed() async throws {
         let journal = try await journalForNewUser()
         defer { journal.stopListening() }

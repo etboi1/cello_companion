@@ -16,11 +16,13 @@ final class PracticeJournal {
     /// Recording audio lives in Cloud Storage, so these need a connection.
     enum OfflineError: Error, Equatable, LocalizedError {
         case cannotSaveRecording
+        case cannotTrimRecording
         case cannotDeleteRecordings
 
         var errorDescription: String? {
             switch self {
             case .cannotSaveRecording: "Saving a recording needs an internet connection."
+            case .cannotTrimRecording: "Trimming a recording needs an internet connection."
             case .cannotDeleteRecordings: "Deleting a Practice Note with recordings needs an internet connection."
             }
         }
@@ -269,6 +271,38 @@ final class PracticeJournal {
         }
         guard let number = result as? Int else { throw OfflineError.cannotSaveRecording }
         return number
+    }
+
+    /// Trims a saved Recording to `range` (seconds): re-exports its audio,
+    /// replaces the stored file, and updates its duration. If the duration
+    /// can't be updated, the original audio is put back.
+    func trim(_ recording: Recording, to range: ClosedRange<TimeInterval>) async throws -> Recording {
+        guard connectivity.isOnline else { throw OfflineError.cannotTrimRecording }
+
+        let original = try await audioFile(for: recording)
+        let trimmedFile = try await AudioTrimmer.trim(original, to: range)
+        let duration = try await AudioTrimmer.duration(of: trimmedFile)
+
+        let audio = audioReference(for: recording)
+        let metadata = StorageMetadata()
+        metadata.contentType = "audio/mp4"
+        _ = try await audio.putFileAsync(from: trimmedFile, metadata: metadata)
+        do {
+            try await recordingsCollection.document(recording.id)
+                .updateData([RecordingField.durationSeconds.rawValue: duration])
+        } catch {
+            _ = try? await audio.putFileAsync(from: original, metadata: metadata)
+            throw error
+        }
+
+        // Keep the local copy in step so playback plays the trimmed audio.
+        let cached = cachedAudioURL(for: recording)
+        try? FileManager.default.removeItem(at: cached)
+        try? FileManager.default.moveItem(at: trimmedFile, to: cached)
+
+        var trimmed = recording
+        trimmed.durationSeconds = duration
+        return trimmed
     }
 
     func rename(_ recording: Recording, to title: String) async throws {

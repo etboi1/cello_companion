@@ -1,8 +1,8 @@
 import SwiftUI
 
 // Records through the audio coordinator (one microphone user at a time; the
-// Metronome may keep playing). Save uploads the Take as a Recording on the
-// Practice Note; Trim follows in ticket 12.
+// Metronome may keep playing). Trim replaces the Take with the trimmed audio;
+// Save uploads the Take as a Recording on the Practice Note.
 
 /// Full-screen recorder pushed from a Practice Note. The bottom bar is hidden
 /// (the router path is non-empty) and there's no back button, so the user can't
@@ -17,6 +17,8 @@ struct Recorder: View {
     @Environment(AudioCoordinator.self) private var audio
     @Environment(PracticeJournal.self) private var journal: PracticeJournal?
     @State private var isSaving = false
+    @State private var isTrimming = false
+    @State private var showingTrim = false
     @State private var saveError: String?
 
     @State private var elapsed: TimeInterval = 0
@@ -91,6 +93,11 @@ struct Recorder: View {
         .navigationTitle("")
         .task(id: phase) { await followRecording() }
         .errorAlert("Couldn't save recording", message: $saveError)
+        .sheet(isPresented: $showingTrim) {
+            if let take = audio.recording.take {
+                TrimSheet(title: "Recording", file: take.file, durationSeconds: take.duration, onSave: trim)
+            }
+        }
         .alert("Discard this recording?", isPresented: $showingDiscardConfirmation) {
             Button("Discard", role: .destructive) {
                 takePlayer.pause()
@@ -208,8 +215,22 @@ struct Recorder: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(.red)
-                .disabled(isSaving)
-                // Trim (ticket 12) joins these.
+                .disabled(isSaving || isTrimming)
+
+                Button {
+                    takePlayer.pause()
+                    showingTrim = true
+                } label: {
+                    if isTrimming {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .frame(height: isWide ? 48 : 36)
+                    } else {
+                        actionLabel("Trim", systemImage: "timeline.selection")
+                    }
+                }
+                .buttonStyle(.bordered)
+                .disabled(isSaving || isTrimming)
 
                 Button(action: save) {
                     if isSaving {
@@ -221,7 +242,7 @@ struct Recorder: View {
                     }
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(isSaving || !canSave)
+                .disabled(isSaving || isTrimming || !canSave)
             }
 
             if !canSave {
@@ -233,6 +254,24 @@ struct Recorder: View {
     }
 
     private var canSave: Bool { journal?.isOnline ?? false }
+
+    /// Replaces the Take with just `range` of it.
+    private func trim(_ range: ClosedRange<TimeInterval>) {
+        guard let take = audio.recording.take else { return }
+        isTrimming = true
+        Task {
+            defer { isTrimming = false }
+            do {
+                let file = try await AudioTrimmer.trim(take.file, to: range)
+                let duration = try await AudioTrimmer.duration(of: file)
+                audio.replaceTake(with: RecordedTake(file: file, duration: duration))
+                takePlayer.load(file)
+                elapsed = duration
+            } catch {
+                saveError = "The recording couldn't be trimmed: \(error.localizedDescription)"
+            }
+        }
+    }
 
     /// Uploads the Take as a Recording, then returns to the Practice Note.
     private func save() {
@@ -323,16 +362,19 @@ private struct LevelMeter: View {
 
 // MARK: - Trim sheet (shared with the Practice Note editor)
 
-/// Lets the user remove audio from the start and/or end of a recording.
+/// Lets the user Trim audio off the start and/or end of a Take or Recording,
+/// previewing the part that's kept.
 struct TrimSheet: View {
     let title: String
+    /// The audio to trim (a local file).
+    let file: URL
     let durationSeconds: TimeInterval
-    var initialRange: ClosedRange<TimeInterval>?
-    let onSave: (_ start: TimeInterval, _ end: TimeInterval) -> Void
+    let onSave: (_ range: ClosedRange<TimeInterval>) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var start: TimeInterval = 0
     @State private var end: TimeInterval = 0
+    @State private var preview = AudioFilePlayer()
 
     private let minimumLength: TimeInterval = 0.5
 
@@ -349,6 +391,14 @@ struct TrimSheet: View {
                     Spacer()
                     timeColumn("End", end)
                 }
+
+                Button {
+                    preview.isPlaying ? preview.pause() : preview.play(start...end)
+                } label: {
+                    Label(preview.isPlaying ? "Stop Preview" : "Preview", systemImage: preview.isPlaying ? "stop.fill" : "play.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Trim start").font(.subheadline.weight(.medium))
@@ -379,7 +429,8 @@ struct TrimSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        onSave(start, end)
+                        preview.pause()
+                        onSave(start...end)
                         dismiss()
                     }
                     .disabled(start == 0 && end == durationSeconds)
@@ -388,9 +439,11 @@ struct TrimSheet: View {
         }
         .presentationDetents([.medium, .large])
         .onAppear {
-            start = initialRange?.lowerBound ?? 0
-            end = initialRange?.upperBound ?? durationSeconds
+            start = 0
+            end = durationSeconds
+            preview.load(file)
         }
+        .onDisappear { preview.pause() }
     }
 
     private func timeColumn(_ label: String, _ value: TimeInterval) -> some View {
