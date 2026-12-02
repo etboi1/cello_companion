@@ -1,0 +1,37 @@
+erDiagram
+    USER {
+        uuid id PK "Firebase Auth uid"
+        string email UK "login identifier"
+        string displayName
+        datetime createdAt
+    }
+
+    PRACTICE_NOTE {
+        uuid id PK
+        uuid userId FK "owner"
+        string title "optional, falls back to the date"
+        string body
+        datetime createdAt "used to group the list by day"
+        datetime updatedAt
+    }
+
+    RECORDING {
+        uuid id PK
+        uuid userId FK "owner"
+        uuid practiceNoteId FK "required; deleted with its practice note"
+        string title "optional"
+        string fileName "audio file in storage"
+        double durationSeconds
+        datetime createdAt
+    }
+
+    SETTINGS {
+        uuid userId PK, FK "one row per user (local @AppStorage only, not in Firebase)"
+        double referenceA4Hz "default 440, range 415-445"
+        string droneTimbre "organ or cello"
+    }
+
+    USER ||--o{ PRACTICE_NOTE : owns
+    USER ||--o{ RECORDING : owns
+    USER ||--|| SETTINGS : has
+    PRACTICE_NOTE ||--o{ RECORDING : has

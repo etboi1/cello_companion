@@ -1,0 +1,15 @@
+# 02: Audio coordinator + live Detect
+
+**What to build:** Introduce the Audio coordinator, the single observable model every screen uses for Detect, Drone, Metronome, and Recording, with real audio input/output behind an interface so it can run against a fake in tests. Add the pitch detector (about 65 Hz / C2 to about 2093 Hz / C7). Detect now shows the real detected Pitch, frequency in Hz, and cents needle from the microphone, turning green when in tune. The app opens straight to the Tuner in Detect with nothing else running, and Detect listens only while the Detect view is on screen.
+
+**Blocked by:** 01
+
+**Status:** ready-for-agent
+
+- [ ] At launch, only Detect is on (no Drone, Metronome, or Recording)
+- [ ] Detect shows the live Pitch (with octave), Hz, and cents from the microphone, using the current Reference pitch
+- [ ] The microphone is on only while the Detect view is visible; leaving the view or tab stops listening
+- [ ] Microphone permission is requested, and a denied permission is handled gracefully on the Detect screen
+- [ ] Coordinator tests (fake audio) cover: launch → only Detect on; Detect stops when its view disappears
+- [ ] The loading screen shows only while the app is actually starting up
+- [ ] Detection accuracy verified by hand on a device across the cello's range
