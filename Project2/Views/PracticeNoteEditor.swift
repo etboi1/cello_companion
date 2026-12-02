@@ -2,7 +2,8 @@ import SwiftUI
 
 // Saves through the Practice Journal whenever the editor goes off screen (tap
 // back, or opening the recorder); the journal discards a new Practice Note
-// that's still blank. Recordings are still UI-only until ticket 11.
+// that's still blank. Recordings come from the journal; Trim follows in
+// ticket 12.
 
 struct PracticeNoteEditor: View {
     /// The Practice Note as it was when opened (new ones are unsaved).
@@ -13,17 +14,18 @@ struct PracticeNoteEditor: View {
 
     @State private var title: String
     @State private var bodyText: String
-    @State private var recordings: [SampleRecording] = []
     /// Not in the journal's list yet when opened.
     @State private var isNew = false
     /// Set once deleted, so leaving the editor doesn't save it again.
     @State private var isDeleted = false
 
     @State private var showingDeleteConfirmation = false
-    @State private var playingRecordingID: SampleRecording.ID?
-    @State private var renamingRecording: SampleRecording?
+    /// The Recording loaded into `recordingPlayer`, while it plays.
+    @State private var playingRecordingID: Recording.ID?
+    @State private var recordingPlayer = TakePlayer()
+    @State private var playbackError: String?
+    @State private var renamingRecording: Recording?
     @State private var renameText = ""
-    @State private var trimmingRecording: SampleRecording?
     @FocusState private var focusedField: Field?
     @Environment(\.isWideLayout) private var isWide
 
@@ -33,6 +35,10 @@ struct PracticeNoteEditor: View {
         self.practiceNote = practiceNote
         _title = State(initialValue: practiceNote.title)
         _bodyText = State(initialValue: practiceNote.body)
+    }
+
+    private var recordings: [Recording] {
+        journal?.recordings(for: practiceNote) ?? []
     }
 
     var body: some View {
@@ -103,18 +109,25 @@ struct PracticeNoteEditor: View {
             Button("Save") { applyRename() }
             Button("Cancel", role: .cancel) {}
         }
-        .sheet(item: $trimmingRecording) { recording in
-            TrimSheet(title: recording.title, durationSeconds: recording.durationSeconds) { start, end in
-                if let index = recordings.firstIndex(where: { $0.id == recording.id }) {
-                    recordings[index].durationSeconds = end - start
-                }
-            }
+        .alert("Couldn't play recording", isPresented: Binding(
+            get: { playbackError != nil },
+            set: { if !$0 { playbackError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(playbackError ?? "")
+        }
+        .onChange(of: recordingPlayer.isPlaying) { _, isPlaying in
+            if !isPlaying { playingRecordingID = nil }
         }
         .onAppear {
             isNew = !(journal?.isSaved(practiceNote) ?? false)
             if isNew { focusedField = .title }
         }
-        .onDisappear(perform: save)
+        .onDisappear {
+            recordingPlayer.pause()
+            save()
+        }
     }
 
     // MARK: Saving
@@ -159,12 +172,12 @@ struct PracticeNoteEditor: View {
         }
     }
 
-    private func recordingRow(_ recording: SampleRecording) -> some View {
+    private func recordingRow(_ recording: Recording) -> some View {
         let isPlaying = playingRecordingID == recording.id
 
         return HStack(spacing: 12) {
             Button {
-                playingRecordingID = isPlaying ? nil : recording.id
+                togglePlayback(of: recording)
             } label: {
                 Image(systemName: isPlaying ? "pause.circle.fill" : "play.circle.fill")
                     .font(.system(size: isWide ? 40 : 32))
@@ -200,18 +213,34 @@ struct PracticeNoteEditor: View {
     }
 
     @ViewBuilder
-    private func recordingActions(_ recording: SampleRecording) -> some View {
+    private func recordingActions(_ recording: Recording) -> some View {
         Button("Rename", systemImage: "pencil") {
             renameText = recording.title
             renamingRecording = recording
         }
-        Button("Trim", systemImage: "timeline.selection") {
-            trimmingRecording = recording
-        }
         Button("Delete", systemImage: "trash", role: .destructive) {
-            withAnimation {
-                recordings.removeAll { $0.id == recording.id }
-                if playingRecordingID == recording.id { playingRecordingID = nil }
+            if playingRecordingID == recording.id { recordingPlayer.pause() }
+            journal?.deleteInBackground(recording)
+        }
+    }
+
+    /// Plays a Recording (downloading its audio the first time), or pauses
+    /// it if it's playing.
+    private func togglePlayback(of recording: Recording) {
+        if playingRecordingID == recording.id {
+            recordingPlayer.pause()
+            return
+        }
+        guard let journal else { return }
+        recordingPlayer.pause()
+        Task {
+            do {
+                let file = try await journal.audioFile(for: recording)
+                recordingPlayer.load(file)
+                recordingPlayer.play()
+                playingRecordingID = recording.id
+            } catch {
+                playbackError = "\(recording.title) couldn't be loaded: \(error.localizedDescription)"
             }
         }
     }
@@ -219,7 +248,7 @@ struct PracticeNoteEditor: View {
     private var recordButton: some View {
         Button {
             focusedField = nil
-            router.push(.recorder)
+            router.push(.recorder(edited))
         } label: {
             Label("Record", systemImage: "mic.fill")
                 .font(isWide ? .title3.weight(.semibold) : .headline)
@@ -257,23 +286,14 @@ struct PracticeNoteEditor: View {
 
     private func applyRename() {
         let trimmed = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let target = renamingRecording, !trimmed.isEmpty,
-              let index = recordings.firstIndex(where: { $0.id == target.id }) else { return }
-        recordings[index].title = trimmed
+        guard let target = renamingRecording, !trimmed.isEmpty, trimmed != target.title else { return }
+        journal?.renameInBackground(target, to: trimmed)
     }
 }
 
 func formatDuration(_ seconds: Double) -> String {
     let total = max(Int(seconds.rounded()), 0)
     return String(format: "%d:%02d", total / 60, total % 60)
-}
-
-/// A Recording as the editor shows it; replaced by the real Recording model in
-/// ticket 11.
-struct SampleRecording: Identifiable, Hashable {
-    let id: String
-    var title: String
-    var durationSeconds: Double
 }
 
 #Preview {

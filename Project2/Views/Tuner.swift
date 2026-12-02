@@ -25,9 +25,7 @@ struct Tuner: View {
             .padding(.vertical, 8)
 
             switch mode {
-            // `blockedBy` will come from the audio coordinator (drone/metronome
-            // playing); empty until it exists.
-            case .detect: DetectView(blockedBy: [], onGoToDrone: { mode = .drone })
+            case .detect: DetectView(onGoToDrone: { mode = .drone })
             case .drone:  DroneView()
             }
         }

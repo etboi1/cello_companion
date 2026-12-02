@@ -26,7 +26,7 @@ final class PreviewPitchInput: PitchInput {
 
 /// Silent stand-ins for previews.
 final class PreviewDroneOutput: DroneOutput {
-    func play(frequency: Double, timbre: DroneTimbre) throws {}
+    func play(_ pitch: Pitch, reference: Double, timbre: DroneTimbre) throws {}
     func stop() {}
 }
 

@@ -156,6 +156,13 @@ final class AudioCoordinator {
         await startDetectIfVisible()
     }
 
+    /// "Stop & Tune": stops the Drone and Metronome, then starts Detect.
+    func stopPlaybackAndTune() async {
+        stopDrone()
+        stopMetronome()
+        await startDetectIfVisible()
+    }
+
     private func startDetectIfVisible() async {
         guard isDetectViewVisible, detectStatus != .listening else { return }
         guard !isDetectBlocked else {
@@ -223,7 +230,7 @@ final class AudioCoordinator {
 
     func startDrone() {
         do {
-            try droneOutput.play(frequency: droneFrequency, timbre: droneTimbre)
+            try droneOutput.play(dronePitch, reference: referencePitch, timbre: droneTimbre)
             isDronePlaying = true
             playbackProblem = nil
             blockDetect()
@@ -239,13 +246,14 @@ final class AudioCoordinator {
         playbackEnded()
     }
 
-    private var droneFrequency: Double {
-        dronePitch.frequency(reference: referencePitch)
-    }
-
     private func retuneDrone() {
         guard isDronePlaying else { return }
-        try? droneOutput.play(frequency: droneFrequency, timbre: droneTimbre)
+        do {
+            try droneOutput.play(dronePitch, reference: referencePitch, timbre: droneTimbre)
+        } catch {
+            stopDrone()
+            playbackProblem = .droneUnavailable
+        }
     }
 
     // MARK: Metronome
@@ -314,8 +322,18 @@ final class AudioCoordinator {
         playbackEnded()
     }
 
-    /// Throws away a finished take and its file.
+    /// Throws away a finished Take and its file.
     func discardRecording() {
+        clearTake()
+    }
+
+    /// After a Take is saved as a Recording (its audio uploaded), removes the
+    /// local file and gets ready for the next one.
+    func finishTake() {
+        clearTake()
+    }
+
+    private func clearTake() {
         if let take = recording.take {
             recorder.delete(take.file)
         }

@@ -209,6 +209,15 @@ struct AudioCoordinatorTests {
         #expect(audio.detectBlockers == [.recording])
     }
 
+    @Test func aDroneThatCannotPlayIsReportedNotCrashed() {
+        droneOutput.failsToPlay = true
+        audio.droneTimbre = .cello
+        audio.startDrone()
+
+        #expect(!audio.isDronePlaying)
+        #expect(audio.playbackProblem == .droneUnavailable)
+    }
+
     @Test func theDronePitchStaysInTheTimbresRange() {
         audio.droneTimbre = .organ
         audio.dronePitch = Pitch(.c, octave: 7)
@@ -226,6 +235,46 @@ struct AudioCoordinatorTests {
                                           metronomeOutput: FakeMetronomeOutput(), recorder: FakeRecorder(), settings: settings)
         #expect(nextLaunch.referencePitch == 432)
         #expect(nextLaunch.droneTimbre == .organ)
+    }
+
+    // MARK: Detect blocked by playback
+
+    @Test func stopAndTuneStopsTheDroneAndMetronomeAndStartsDetect() async {
+        audio.startDrone()
+        audio.startMetronome()
+        await audio.detectViewAppeared()
+        #expect(audio.detectStatus == .blockedByPlayback)
+
+        await audio.stopPlaybackAndTune()
+
+        #expect(!audio.isDronePlaying)
+        #expect(!audio.isMetronomePlaying)
+        #expect(droneOutput.frequency == nil)
+        #expect(metronomeOutput.settings == nil)
+        #expect(microphone.isRunning)
+        #expect(audio.detectStatus == .listening)
+    }
+
+    @Test func cancellingLeavesDetectOffAndPlaybackRunning() async {
+        audio.startMetronome()
+        await audio.detectViewAppeared()
+
+        // Cancel: nothing is stopped.
+        #expect(audio.isMetronomePlaying)
+        #expect(!microphone.isRunning)
+        #expect(audio.detectStatus == .blockedByPlayback)
+    }
+
+    @Test func reopeningDetectWhilePlaybackContinuesIsBlockedAgain() async {
+        audio.startDrone()
+        await audio.detectViewAppeared()
+        audio.detectViewDisappeared()      // e.g. went to Play Drone
+
+        await audio.detectViewAppeared()
+
+        #expect(audio.detectStatus == .blockedByPlayback)
+        #expect(audio.detectBlockers == [.drone])
+        #expect(!microphone.isRunning)
     }
 
     // MARK: Metronome
@@ -334,8 +383,11 @@ final class FakeDroneOutput: DroneOutput {
     private(set) var frequency: Double?
     private(set) var timbre: DroneTimbre?
 
-    func play(frequency: Double, timbre: DroneTimbre) throws {
-        self.frequency = frequency
+    var failsToPlay = false
+
+    func play(_ pitch: Pitch, reference: Double, timbre: DroneTimbre) throws {
+        if failsToPlay { throw FakePitchInput.Failure() }
+        self.frequency = pitch.frequency(reference: reference)
         self.timbre = timbre
     }
 

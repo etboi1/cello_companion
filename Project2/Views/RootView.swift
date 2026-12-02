@@ -47,7 +47,7 @@ struct RootView: View {
                         // not on the full-screen recorder).
                         PracticeNoteEditor(practiceNote: practiceNote)
                             .safeAreaInset(edge: .bottom, spacing: 0) { NowPlayingBar() }
-                    case .recorder: Recorder()
+                    case .recorder(let practiceNote): Recorder(practiceNote: practiceNote)
                     default: EmptyView()   // see comment below
                     }
                 }

@@ -11,5 +11,6 @@ enum AppDestination: Hashable {
     /// Open a Practice Note in the editor (a new one is unsaved until it has
     /// content).
     case practiceNote(PracticeNote)
-    case recorder
+    /// The full-screen recorder, saving to this Practice Note.
+    case recorder(PracticeNote)
 }

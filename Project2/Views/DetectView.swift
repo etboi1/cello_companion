@@ -1,20 +1,15 @@
 import SwiftUI
 
-// Listens through the audio coordinator while on screen. `blockedBy` is passed
-// in by the caller; it's empty until the drone and metronome exist (tickets
-// 03, 05) and the blocked popup is wired to the coordinator (ticket 07).
+// Listens through the audio coordinator while on screen. Opening it while the
+// Drone or Metronome plays raises a popup naming what's playing, every time.
 
 struct DetectView: View {
-    /// Playback that's running when Detect opens. While non-empty, Detect
-    /// doesn't listen and the "Stop … to tune" popup is shown.
-    var blockedBy: [DetectBlocker] = []
     /// Called by the popup's "Go to Drone" button.
     var onGoToDrone: () -> Void = {}
 
     @Environment(\.isWideLayout) private var isWide
     @Environment(AudioCoordinator.self) private var audio
 
-    @State private var remainingBlockers: [DetectBlocker] = []
     @State private var showingBlockedPopup = false
     @State private var showingReferencePicker = false
 
@@ -40,7 +35,9 @@ struct DetectView: View {
         }
     }
 
-    private var isListening: Bool { remainingBlockers.isEmpty }
+    /// False while playback keeps Detect off: the gauge is greyed out with a
+    /// "Start tuning" button.
+    private var isListening: Bool { audio.detectStatus != .blockedByPlayback }
     private var isInTune: Bool { reading?.isInTune ?? false }
     private var cents: Double { reading?.cents ?? 0 }
 
@@ -72,13 +69,13 @@ struct DetectView: View {
         }
         .onChange(of: reading?.pitch) { centsTrace = [] }
         .onChange(of: audio.detectedFrequency) { recordTrace(reading) }
-        .onAppear {
-            // The popup appears every time Detect opens while something plays.
-            remainingBlockers = blockedBy
-            showingBlockedPopup = !blockedBy.isEmpty
+        .onChange(of: audio.detectStatus) { _, status in
+            // Detect goes back to "off" whenever it closes, so this fires every
+            // time it opens while something plays.
+            if status == .blockedByPlayback { showingBlockedPopup = true }
         }
         .alert(blockedTitle, isPresented: $showingBlockedPopup) {
-            Button("Stop & Tune") { remainingBlockers = [] }
+            Button("Stop & Tune") { Task { await audio.stopPlaybackAndTune() } }
             Button("Go to Drone", action: onGoToDrone)
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -102,9 +99,7 @@ struct DetectView: View {
                     .accessibilityLabel(isListening ? reading?.pitch.spokenName ?? "No pitch" : "No pitch")
 
                 Group {
-                    if !isListening {
-                        Text("Not listening")
-                    } else if reading != nil {
+                    if reading != nil {
                         Text("\(detectedFrequency.formatted(.number.precision(.fractionLength(1)))) Hz")
                             .accessibilityLabel("Detected frequency \(detectedFrequency.formatted(.number.precision(.fractionLength(1)))) hertz")
                     } else {
@@ -196,7 +191,7 @@ struct DetectView: View {
     }
 
     private var blockedTitle: String {
-        DetectBlocker.message(for: remainingBlockers)
+        DetectBlocker.message(for: audio.detectBlockers)
     }
 }
 
@@ -405,6 +400,9 @@ private struct ScaleLabel: Identifiable {
 }
 
 #Preview("Blocked by drone and metronome") {
-    DetectView(blockedBy: [.drone, .metronome])
-        .environment(AudioCoordinator.forPreview())
+    let audio = AudioCoordinator.forPreview()
+    audio.startDrone()
+    audio.startMetronome()
+    return DetectView()
+        .environment(audio)
 }

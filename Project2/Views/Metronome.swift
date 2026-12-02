@@ -1,15 +1,12 @@
 import SwiftUI
 
 // Settings and playback live in the audio coordinator, so the Metronome keeps
-// playing (and the beat blocks keep moving) across tab changes. Tap tempo is
-// still the first version; ticket 06 replaces it.
+// playing (and the beat blocks keep moving) across tab changes.
 
 struct Metronome: View {
     @Environment(AudioCoordinator.self) private var audio
-    @State private var tapTimes: [Date] = []
+    @State private var tapTempo = TapTempo()
     @Environment(\.isWideLayout) private var isWide
-
-    private static let tapResetInterval: TimeInterval = 2
 
     private var settings: MetronomeSettings { audio.metronome }
     private var beatSounds: [BeatSound] { settings.beatSounds }
@@ -213,20 +210,10 @@ struct Metronome: View {
         withAnimation { audio.metronome.bpm = value }
     }
 
-    /// Tempo is the average interval of the last 4 taps. A pause of more than
-    /// 2 seconds holds the current tempo and starts a fresh average.
     private func registerTap() {
-        let now = Date()
-        if let last = tapTimes.last, now.timeIntervalSince(last) > Self.tapResetInterval {
-            tapTimes.removeAll()
+        if let tapped = tapTempo.tap(at: ProcessInfo.processInfo.systemUptime) {
+            setBPM(tapped)
         }
-        tapTimes.append(now)
-        tapTimes = Array(tapTimes.suffix(4))
-
-        guard let first = tapTimes.first, let last = tapTimes.last, tapTimes.count >= 2 else { return }
-        let averageInterval = last.timeIntervalSince(first) / Double(tapTimes.count - 1)
-        guard averageInterval > 0 else { return }
-        setBPM(Int((60 / averageInterval).rounded()))
     }
 }
 

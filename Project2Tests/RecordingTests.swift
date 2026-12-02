@@ -1,0 +1,181 @@
+import Foundation
+import Testing
+import FirebaseFirestore
+import FirebaseStorage
+@testable import Project2
+
+/// Saving and managing Recordings, against the Firestore and Storage emulators.
+@MainActor
+@Suite(.serialized, .enabled(if: FirebaseEmulator.isRunning, "Start the Firebase emulators first: npm run emulators"))
+struct RecordingTests {
+    let accounts = AccountService()
+    let connection = FakeConnectivity()
+
+    init() throws {
+        try accounts.logOut()
+    }
+
+    private func journalForNewUser() async throws -> PracticeJournal {
+        try await accounts.signUp(email: FirebaseEmulator.uniqueEmail(), password: "cello-pass", displayName: "Cellist")
+        let journal = PracticeJournal(userID: try #require(accounts.currentAccount).uid, connectivity: connection)
+        await journal.startListening()
+        return journal
+    }
+
+    private func savedPracticeNote(in journal: PracticeJournal, title: String = "Bach") async throws -> PracticeNote {
+        var practiceNote = journal.newPracticeNote()
+        practiceNote.title = title
+        try await journal.save(practiceNote)
+        return practiceNote
+    }
+
+    /// A stand-in Take: a small file (its contents aren't played here).
+    private func take(seconds: TimeInterval = 4.5) throws -> RecordedTake {
+        let file = FileManager.default.temporaryDirectory.appending(path: "test-take-\(UUID().uuidString).m4a")
+        try Data((0..<2_048).map { UInt8($0 % 251) }).write(to: file)
+        return RecordedTake(file: file, duration: seconds)
+    }
+
+    @Test func savingATakeUploadsItsAudioAndListsTheRecordingOnItsPracticeNote() async throws {
+        let journal = try await journalForNewUser()
+        defer { journal.stopListening() }
+        let practiceNote = try await savedPracticeNote(in: journal)
+        let take = try take(seconds: 4.5)
+
+        let recording = try await journal.saveTake(take, to: practiceNote)
+
+        #expect(recording.title == "Recording 1")
+        #expect(recording.practiceNoteID == practiceNote.id)
+        #expect(recording.durationSeconds == 4.5)
+        #expect(recording.fileName == "\(recording.id).m4a")
+        try await eventually { journal.recordings(for: practiceNote).map(\.id) == [recording.id] }
+
+        let downloaded = try await journal.audioFile(for: recording)
+        #expect(try Data(contentsOf: downloaded) == Data(contentsOf: take.file))
+    }
+
+    @Test func recordingsAreNumberedPerPracticeNoteWithoutReusingNumbers() async throws {
+        let journal = try await journalForNewUser()
+        defer { journal.stopListening() }
+        let bach = try await savedPracticeNote(in: journal, title: "Bach")
+        let elgar = try await savedPracticeNote(in: journal, title: "Elgar")
+
+        let first = try await journal.saveTake(try take(), to: bach)
+        let second = try await journal.saveTake(try take(), to: bach)
+        #expect([first.title, second.title] == ["Recording 1", "Recording 2"])
+
+        #expect(try await journal.saveTake(try take(), to: elgar).title == "Recording 1")
+
+        try await journal.delete(first)
+        try await eventually { journal.recordings(for: bach).count == 1 }
+        #expect(try await journal.saveTake(try take(), to: bach).title == "Recording 3")
+    }
+
+    @Test func aRecordingCanBeRenamed() async throws {
+        let journal = try await journalForNewUser()
+        defer { journal.stopListening() }
+        let practiceNote = try await savedPracticeNote(in: journal)
+        let recording = try await journal.saveTake(try take(), to: practiceNote)
+
+        try await journal.rename(recording, to: "Bars 1–22 at 72")
+
+        try await eventually { journal.recordings(for: practiceNote).first?.title == "Bars 1–22 at 72" }
+    }
+
+    @Test func deletingARecordingRemovesItAndItsAudio() async throws {
+        let journal = try await journalForNewUser()
+        defer { journal.stopListening() }
+        let practiceNote = try await savedPracticeNote(in: journal)
+        let keep = try await journal.saveTake(try take(), to: practiceNote)
+        let remove = try await journal.saveTake(try take(), to: practiceNote)
+
+        try await journal.delete(remove)
+
+        try await eventually { journal.recordings(for: practiceNote).map(\.id) == [keep.id] }
+        await #expect(throws: (any Error).self) { try await journal.audioFile(for: remove, useCache: false) }
+    }
+
+    @Test func deletingAPracticeNoteDeletesItsRecordingsAndTheirAudio() async throws {
+        let journal = try await journalForNewUser()
+        defer { journal.stopListening() }
+        let practiceNote = try await savedPracticeNote(in: journal)
+        let first = try await journal.saveTake(try take(), to: practiceNote)
+        let second = try await journal.saveTake(try take(), to: practiceNote)
+
+        try await journal.delete(practiceNote)
+
+        try await eventually { journal.recordings.isEmpty && journal.practiceNotes.isEmpty }
+        for recording in [first, second] {
+            await #expect(throws: (any Error).self) { try await journal.audioFile(for: recording, useCache: false) }
+        }
+    }
+
+    @Test func offlineSavingIsRefusedAndNothingIsWritten() async throws {
+        let journal = try await journalForNewUser()
+        defer { journal.stopListening() }
+        let practiceNote = try await savedPracticeNote(in: journal)
+        connection.isOnline = false
+
+        await #expect(throws: PracticeJournal.SaveError.offline) {
+            try await journal.saveTake(try take(), to: practiceNote)
+        }
+
+        let reloaded = PracticeJournal(userID: practiceNote.userID, connectivity: connection)
+        await reloaded.startListening()
+        defer { reloaded.stopListening() }
+        #expect(reloaded.recordings.isEmpty)
+    }
+
+    @Test func savingToANewBlankPracticeNoteSavesThePracticeNoteToo() async throws {
+        let journal = try await journalForNewUser()
+        defer { journal.stopListening() }
+        let blank = journal.newPracticeNote()
+
+        let recording = try await journal.saveTake(try take(), to: blank)
+
+        try await eventually { journal.practiceNotes.map(\.id) == [blank.id] }
+        #expect(recording.practiceNoteID == blank.id)
+    }
+
+    @Test func aUserCannotReachAnotherUsersRecordingsOrAudio() async throws {
+        let journalA = try await journalForNewUser()
+        let practiceNoteOfA = try await savedPracticeNote(in: journalA)
+        let recordingOfA = try await journalA.saveTake(try take(), to: practiceNoteOfA)
+        journalA.stopListening()
+        try accounts.logOut()
+
+        let journalB = try await journalForNewUser()
+        defer { journalB.stopListening() }
+
+        await #expect(throws: (any Error).self) { try await journalB.audioFile(for: recordingOfA, useCache: false) }
+        await #expect(throws: (any Error).self) { try await journalB.rename(recordingOfA, to: "Mine now") }
+        await #expect(throws: (any Error).self) { try await journalB.delete(recordingOfA) }
+        await #expect(throws: (any Error).self) { try await journalB.saveTake(try take(), to: practiceNoteOfA) }
+
+        // Going around the journal (as a modified app could) is refused too.
+        await #expect(throws: (any Error).self) {
+            try await Firestore.firestore().collection("recordings").document(recordingOfA.id).getDocument(source: .server)
+        }
+    }
+
+    @Test func aRecordingCannotBeWrittenWithoutAPracticeNote() async throws {
+        let journal = try await journalForNewUser()
+        defer { journal.stopListening() }
+
+        await #expect(throws: (any Error).self) {
+            try await Firestore.firestore().collection("recordings").document().setData([
+                "userId": journal.userID,
+                "practiceNoteId": "no-such-practice-note",
+                "title": "Recording 1",
+                "fileName": "x.m4a",
+                "durationSeconds": 1.0,
+                "createdAt": Timestamp(date: Date()),
+            ])
+        }
+    }
+}
+
+@MainActor
+final class FakeConnectivity: Connectivity {
+    var isOnline = true
+}

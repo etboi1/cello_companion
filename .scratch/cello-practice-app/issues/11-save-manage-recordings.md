@@ -6,10 +6,15 @@
 
 **Status:** ready-for-agent
 
-- [ ] Save uploads the `.m4a` (keyed by Recording id, per-user path) then writes the Recording (userId, practiceNoteId, title, fileName, durationSeconds, createdAt)
-- [ ] Auto titles "Recording N" are numbered per Practice Note
-- [ ] Offline: Save is unavailable with a "connection needed" message; nothing is half-saved
-- [ ] Recordings listed on their Practice Note, playable, renamable, and individually deletable
-- [ ] Deleting a Practice Note deletes its Recording documents and their Storage files
-- [ ] Firestore and Storage security rules restrict Recordings and audio to their owner; a Recording can't be written without a Practice Note
-- [ ] Emulator tests cover save, rename, delete, cascading delete, and cross-user access denied
+- [x] Save uploads the `.m4a` (keyed by Recording id, per-user path) then writes the Recording (userId, practiceNoteId, title, fileName, durationSeconds, createdAt)
+- [x] Auto titles "Recording N" are numbered per Practice Note
+- [x] Offline: Save is unavailable with a "connection needed" message; nothing is half-saved
+- [x] Recordings listed on their Practice Note, playable, renamable, and individually deletable
+- [x] Deleting a Practice Note deletes its Recording documents and their Storage files
+- [x] Firestore and Storage security rules restrict Recordings and audio to their owner; a Recording can't be written without a Practice Note
+- [x] Emulator tests cover save, rename, delete, cascading delete, and cross-user access denied
+
+## Comments
+
+- Implemented. Recording numbers never repeat on a Practice Note (after deleting Recording 1 of 2, the next is Recording 3). Saving to a brand-new blank Practice Note saves the Practice Note too. Security tests were checked by loosening the Firestore and Storage rules: they then fail.
+- Still to check by hand: recording, saving, playing, renaming, and deleting in the Simulator or on a device, and Save showing "needs an internet connection" with the network off.

@@ -16,8 +16,14 @@
 
 **Acceptance criteria:**
 
-- [ ] Selecting the cello Drone timbre plays a sustained tone that loops seamlessly (no audible click or gap)
-- [ ] Every Pitch C2–B5 plays from its nearest sample, pitch-shifted, at the correct frequency for the current Reference pitch
-- [ ] The octave stepper is limited to octaves 2–5 when the cello timbre is selected (no C6), and an out-of-range selection is clamped when switching from organ
-- [ ] A missing or unreadable sample fails gracefully (the Drone doesn't crash the app)
+- [x] Selecting the cello Drone timbre plays a sustained tone that loops seamlessly (no audible click or gap)
+- [x] Every Pitch C2–B5 plays from its nearest sample, pitch-shifted, at the correct frequency for the current Reference pitch
+- [x] The octave stepper is limited to octaves 2–5 when the cello timbre is selected (no C6), and an out-of-range selection is clamped when switching from organ
+- [x] A missing or unreadable sample fails gracefully (the Drone doesn't crash the app)
 - [ ] Sound quality verified by hand on a device, including B5 (the largest pitch shift)
+
+## Comments
+
+- Implemented. Each sample's true pitch is measured when it loads and playback tunes from that, because some recordings aren't exactly at A4 = 440: C4 and D#4 are about 25–26¢ flat. Tested: the cello Drone sounds within 5¢ of the target across the range (including B5 and Pitches from the flat samples), the loop wraps and sample changes crossfade without clicks, and a missing sample is reported, not a crash.
+- In the Simulator the real player produced cello A3 at 220.1 Hz, cello G3 at 196.0 Hz, then organ E3 at 164.8 Hz.
+- Still to check by ear on a device: the cello sound, the loop, and B5 (shifted two semitones up from A5).

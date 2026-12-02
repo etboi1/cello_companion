@@ -13,7 +13,7 @@ struct Project2App: App {
     @State private var audio: AudioCoordinator = {
         let output = AudioOutputEngine()
         return AudioCoordinator(pitchInput: MicrophonePitchInput(),
-                                droneOutput: OrganDronePlayer(output: output),
+                                droneOutput: DronePlayer(output: output),
                                 metronomeOutput: ClickPlayer(output: output),
                                 recorder: SystemRecorder())
     }()

@@ -19,7 +19,21 @@ service cloud.firestore {
         && request.resource.data.userId == request.auth.uid;
     }
 
-    // Recordings get their rules in ticket 11.
+    // Recordings: only the owner can read, change, or delete them; a new
+    // Recording must belong to one of the owner's Practice Notes; the owner
+    // and Practice Note can't be changed.
+    match /recordings/{recordingId} {
+      allow read, delete: if request.auth != null
+        && resource.data.userId == request.auth.uid;
+      allow create: if request.auth != null
+        && request.resource.data.userId == request.auth.uid
+        && exists(/databases/$(database)/documents/practiceNotes/$(request.resource.data.practiceNoteId))
+        && get(/databases/$(database)/documents/practiceNotes/$(request.resource.data.practiceNoteId)).data.userId == request.auth.uid;
+      allow update: if request.auth != null
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.practiceNoteId == resource.data.practiceNoteId;
+    }
     match /{document=**} {
       allow read, write: if false;
     }

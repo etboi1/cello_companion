@@ -19,6 +19,15 @@ nonisolated struct PitchDetector: Sendable {
     private static let silenceRMS: Float = 0.005
     /// YIN's dip threshold: lower is stricter about what counts as pitched.
     private static let threshold: Float = 0.15
+    /// A dip already this good is taken as the period; only weaker ones are
+    /// checked against twice and three times the lag.
+    private static let octaveCheckFloor: Float = 0.02
+    /// How much better a longer lag must fit to win.
+    private static let octaveCheckRatio: Float = 0.2
+    /// Only first dips below this are checked: the weak-fundamental problem
+    /// is a low-string one, and at high Pitches a period that falls between
+    /// samples would make a longer lag look better than it is.
+    private static let octaveCheckBelowHz = 400.0
 
     private let minLag: Int
     private let maxLag: Int
@@ -61,12 +70,34 @@ nonisolated struct PitchDetector: Sendable {
 
         // The first dip below the threshold, followed down to its minimum.
         guard var lag = (minLag...maxLag).first(where: { normalized[$0] < Self.threshold }) else { return nil }
-        while lag < maxLag && normalized[lag + 1] < normalized[lag] { lag += 1 }
+        lag = localMinimum(normalized, from: lag)
+
+        // A low cello string can have a fundamental much weaker than its
+        // second harmonic, so the first dip is at half the true period. If
+        // twice (or three times) the lag fits far better, that's the pitch.
+        if normalized[lag] > Self.octaveCheckFloor, sampleRate / Double(lag) < Self.octaveCheckBelowHz {
+            for multiple in [2, 3] {
+                let center = lag * multiple
+                guard center + center / 20 <= maxLag else { continue }
+                let window = (center - center / 20)...(center + center / 20)
+                let best = window.min { normalized[$0] < normalized[$1] }!
+                if normalized[best] < normalized[lag] * Self.octaveCheckRatio {
+                    lag = best
+                    break
+                }
+            }
+        }
 
         // Parabolic interpolation around the minimum for sub-sample accuracy.
         let before = difference[lag - 1], at = difference[lag], after = difference[lag + 1]
         let curvature = before - 2 * at + after
         let offset = curvature > 0 ? 0.5 * (before - after) / curvature : 0
         return sampleRate / (Double(lag) + Double(offset))
+    }
+
+    private func localMinimum(_ values: [Float], from start: Int) -> Int {
+        var index = start
+        while index < maxLag && values[index + 1] < values[index] { index += 1 }
+        return index
     }
 }

@@ -12,9 +12,10 @@ protocol PitchInput: AnyObject {
     func stop()
 }
 
-/// Plays the Drone. Calling `play` while playing changes Pitch smoothly.
+/// Plays the Drone. Calling `play` while playing changes Pitch (or timbre)
+/// smoothly.
 protocol DroneOutput: AnyObject {
-    func play(frequency: Double, timbre: DroneTimbre) throws
+    func play(_ pitch: Pitch, reference: Double, timbre: DroneTimbre) throws
     func stop()
 }
 

@@ -1,8 +1,15 @@
 rules_version = '2';
 
-// Recording audio gets its rules in ticket 11; until then nothing is allowed.
+// Recording audio lives at users/{uid}/recordings/{recordingId}.m4a. Only the
+// owner can read, upload, or delete it; uploads must be audio under 100 MB.
 service firebase.storage {
   match /b/{bucket}/o {
+    match /users/{userId}/recordings/{fileName} {
+      allow read, delete: if request.auth != null && request.auth.uid == userId;
+      allow create, update: if request.auth != null && request.auth.uid == userId
+        && request.resource.size < 100 * 1024 * 1024
+        && request.resource.contentType.matches('audio/.*');
+    }
     match /{allPaths=**} {
       allow read, write: if false;
     }

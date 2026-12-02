@@ -26,6 +26,32 @@ struct PitchDetectorTests {
         #expect(abs(Signal.cents(detected, from: frequency)) < 2)
     }
 
+    /// A cello's low open strings can have a fundamental far weaker than
+    /// their second harmonic; Detect must still read C2, not C3.
+    @Test(arguments: [65.406, 73.416, 82.407])
+    func aWeakFundamentalIsStillDetectedAsTheFundamental(frequency: Double) throws {
+        let detector = PitchDetector(sampleRate: 48_000)
+        let samples = Signal.tone(frequency, partials: [0.02, 1.0, 0.12, 0.15], sampleRate: 48_000, count: detector.bufferSize)
+
+        let detected = try #require(detector.frequency(in: samples))
+        #expect(abs(Signal.cents(detected, from: frequency)) < 2)
+    }
+
+    /// Real playing: every recorded cello sample, checked at several points
+    /// in its steady stretch, is named as its own Pitch (some recordings are
+    /// up to ~26¢ flat, so this checks the Pitch Detect shows, not the cents).
+    @Test(arguments: CelloSamples.pitches)
+    func eachRecordedCelloSampleReadsAsItsPitch(pitch: Pitch) throws {
+        let sample = try CelloSample.load(for: pitch)
+        let detector = PitchDetector(sampleRate: sample.sampleRate)
+        for start in stride(from: sample.loopStart, to: sample.loopEnd - detector.bufferSize, by: Int(sample.sampleRate / 2)) {
+            let block = Array(sample.samples[start..<(start + detector.bufferSize)])
+            let detected = try #require(detector.frequency(in: block), "\(pitch.name) at frame \(start)")
+            let reading = TuningReading(frequency: detected, reference: 440)
+            #expect(reading?.pitch == pitch, "\(pitch.name) at frame \(start): heard \(detected) Hz")
+        }
+    }
+
     @Test func silenceHasNoPitch() {
         let detector = PitchDetector(sampleRate: 48_000)
         #expect(detector.frequency(in: [Float](repeating: 0, count: detector.bufferSize)) == nil)

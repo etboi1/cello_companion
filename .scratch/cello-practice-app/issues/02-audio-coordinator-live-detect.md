@@ -17,3 +17,4 @@
 ## Comments
 
 - Implemented. Verified in the Simulator: a 220 Hz test tone played through the Mac's speakers read as A3, 220.1 Hz, +1¢, in tune, with the trace moving. Still to do by hand: accuracy with a real cello on a device across C2–C7. Watch for the first moment of each bowed note, where the detector briefly gave wrong frequencies (e.g. 331 or 372 Hz) on the test tone before settling.
+- Follow-up (with ticket 04): the real C2 cello sample showed a YIN octave error. A low cello string's fundamental can be ~50× weaker than its second harmonic, so the detector read C2 as C3. It now checks twice and three times the first-dip lag for low Pitches; tested with a weak-fundamental tone and all 16 recorded cello samples.

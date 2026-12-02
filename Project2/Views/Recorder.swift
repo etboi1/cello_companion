@@ -1,8 +1,8 @@
 import SwiftUI
 
 // Records through the audio coordinator (one microphone user at a time; the
-// Metronome may keep playing). Saving a Take to the Practice Note comes in
-// ticket 11 and Trim in ticket 12; until then a Take can only be discarded.
+// Metronome may keep playing). Save uploads the Take as a Recording on the
+// Practice Note; Trim follows in ticket 12.
 
 /// Full-screen recorder pushed from a Practice Note. The bottom bar is hidden
 /// (the router path is non-empty) and there's no back button, so the user can't
@@ -10,8 +10,14 @@ import SwiftUI
 struct Recorder: View {
     private enum Phase { case ready, recording, paused, stopped }
 
+    /// Where a saved Take goes.
+    let practiceNote: PracticeNote
+
     @EnvironmentObject private var router: Router
     @Environment(AudioCoordinator.self) private var audio
+    @Environment(PracticeJournal.self) private var journal: PracticeJournal?
+    @State private var isSaving = false
+    @State private var saveError: String?
 
     @State private var elapsed: TimeInterval = 0
     @State private var levels: [CGFloat] = Array(repeating: 0.04, count: Self.levelCount)
@@ -84,6 +90,14 @@ struct Recorder: View {
         .navigationBarBackButtonHidden(true)
         .navigationTitle("")
         .task(id: phase) { await followRecording() }
+        .alert("Couldn't save recording", isPresented: Binding(
+            get: { saveError != nil },
+            set: { if !$0 { saveError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(saveError ?? "")
+        }
         .alert("Discard this recording?", isPresented: $showingDiscardConfirmation) {
             Button("Discard", role: .destructive) {
                 takePlayer.pause()
@@ -201,7 +215,45 @@ struct Recorder: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(.red)
-                // Trim (ticket 12) and Save (ticket 11) join Discard here.
+                .disabled(isSaving)
+                // Trim (ticket 12) joins these.
+
+                Button(action: save) {
+                    if isSaving {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .frame(height: isWide ? 48 : 36)
+                    } else {
+                        actionLabel("Save", systemImage: "checkmark")
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(isSaving || !canSave)
+            }
+
+            if !canSave {
+                Label("Saving needs an internet connection.", systemImage: "wifi.slash")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var canSave: Bool { journal?.isOnline ?? false }
+
+    /// Uploads the Take as a Recording, then returns to the Practice Note.
+    private func save() {
+        guard let journal, let take = audio.recording.take else { return }
+        takePlayer.pause()
+        isSaving = true
+        Task {
+            defer { isSaving = false }
+            do {
+                _ = try await journal.saveTake(take, to: practiceNote)
+                audio.finishTake()
+                router.pop()
+            } catch {
+                saveError = error.localizedDescription
             }
         }
     }
@@ -405,7 +457,10 @@ private func formatTime(_ seconds: TimeInterval) -> String {
 }
 
 #Preview {
-    NavigationStack { Recorder() }
+    NavigationStack {
+        Recorder(practiceNote: PracticeNote(id: "preview", userID: "preview", title: "", body: "",
+                                            createdAt: .now, updatedAt: .now))
+    }
         .environmentObject(Router())
         .environment(AudioCoordinator.forPreview())
 }
