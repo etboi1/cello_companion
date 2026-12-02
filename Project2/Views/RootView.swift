@@ -41,7 +41,12 @@ struct RootView: View {
                 }
                 .navigationDestination(for: AppDestination.self) { destination in
                     switch destination {
-                    case .practiceNote(let practiceNote): PracticeNoteEditor(practiceNote: practiceNote)
+                    case .practiceNote(let practiceNote):
+                        // The now-playing bar shows on pushed screens too, so the
+                        // Drone and Metronome can be stopped from anywhere (but
+                        // not on the full-screen recorder).
+                        PracticeNoteEditor(practiceNote: practiceNote)
+                            .safeAreaInset(edge: .bottom, spacing: 0) { NowPlayingBar() }
                     case .recorder: Recorder()
                     default: EmptyView()   // see comment below
                     }

@@ -1,8 +1,8 @@
 import SwiftUI
 
 // Records through the audio coordinator (one microphone user at a time; the
-// Metronome may keep playing). Saving a take to the Practice Note comes in
-// ticket 11, and Trim is still UI-only until ticket 12.
+// Metronome may keep playing). Saving a Take to the Practice Note comes in
+// ticket 11 and Trim in ticket 12; until then a Take can only be discarded.
 
 /// Full-screen recorder pushed from a Practice Note. The bottom bar is hidden
 /// (the router path is non-empty) and there's no back button, so the user can't
@@ -16,10 +16,8 @@ struct Recorder: View {
     @State private var elapsed: TimeInterval = 0
     @State private var levels: [CGFloat] = Array(repeating: 0.04, count: Self.levelCount)
     @State private var takePlayer = TakePlayer()
-    @State private var trimRange: ClosedRange<TimeInterval>?
 
     @State private var showingDiscardConfirmation = false
-    @State private var showingTrim = false
     @Environment(\.isWideLayout) private var isWide
 
     private static let levelCount = 48
@@ -35,8 +33,7 @@ struct Recorder: View {
     }
 
     private var recordedDuration: TimeInterval {
-        guard let trimRange else { return audio.recording.take?.duration ?? elapsed }
-        return trimRange.upperBound - trimRange.lowerBound
+        audio.recording.take?.duration ?? elapsed
     }
 
     var body: some View {
@@ -97,12 +94,6 @@ struct Recorder: View {
         } message: {
             Text("The audio you just recorded will be lost.")
         }
-        .sheet(isPresented: $showingTrim) {
-            TrimSheet(title: "New Recording", durationSeconds: audio.recording.take?.duration ?? 0, initialRange: trimRange) { start, end in
-                trimRange = start...end
-                takePlayer.position = 0
-            }
-        }
     }
 
     // MARK: Header
@@ -131,7 +122,7 @@ struct Recorder: View {
         case (.ready, nil): "Tap record to start"
         case (.recording, _): "Recording"
         case (.paused, _): "Paused"
-        case (.stopped, _): trimRange == nil ? "Ready to review" : "Trimmed · \(formatTime(recordedDuration))"
+        case (.stopped, _): "Ready to review"
         }
     }
 
@@ -210,16 +201,7 @@ struct Recorder: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(.red)
-
-                Button {
-                    takePlayer.pause()
-                    showingTrim = true
-                } label: {
-                    actionLabel("Trim", systemImage: "timeline.selection")
-                }
-                .buttonStyle(.bordered)
-                // Save comes with ticket 11 (uploading the take to the
-                // Practice Note); until then a take can only be discarded.
+                // Trim (ticket 12) and Save (ticket 11) join Discard here.
             }
         }
     }

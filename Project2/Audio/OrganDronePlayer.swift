@@ -6,8 +6,10 @@ import os
 /// play the organ.)
 final class OrganDronePlayer: DroneOutput {
     private let output: AudioOutputEngine
-    private var renderer: VoiceRenderer?
-    private var stopGeneration = 0
+    private var renderer: OrganRenderer?
+    /// Identifies the latest stop; a newer play or stop cancels the pending
+    /// engine release from an older one.
+    private var releaseToken = 0
 
     init(output: AudioOutputEngine) {
         self.output = output
@@ -16,47 +18,40 @@ final class OrganDronePlayer: DroneOutput {
     func play(frequency: Double, timbre: DroneTimbre) throws {
         let renderer = try self.renderer ?? makeRenderer()
         renderer.voice.withLock { $0.start(frequency: frequency) }
-        stopGeneration += 1
+        releaseToken += 1
         try output.acquire(self)
     }
 
     func stop() {
         renderer?.voice.withLock { $0.stop() }
         // Let the fade-out finish before the engine may stop.
-        stopGeneration += 1
-        let generation = stopGeneration
+        releaseToken += 1
+        let token = releaseToken
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(150))
-            guard let self, self.stopGeneration == generation else { return }
+            guard let self, self.releaseToken == token else { return }
             self.output.release(self)
         }
     }
 
-    private func makeRenderer() throws -> VoiceRenderer {
-        try output.prepareSession()
-        let renderer = VoiceRenderer(sampleRate: output.sampleRate)
-        output.attach(renderer.node, sampleRate: renderer.sampleRate)
+    private func makeRenderer() throws -> OrganRenderer {
+        let sampleRate = try output.activate()
+        let renderer = OrganRenderer(sampleRate: sampleRate)
+        output.addSource(renderer, sampleRate: sampleRate)
         self.renderer = renderer
         return renderer
     }
 }
 
-/// Owns the voice the audio thread renders from.
-private nonisolated final class VoiceRenderer: @unchecked Sendable {
-    let sampleRate: Double
+/// Owns the organ voice the audio thread renders from.
+private nonisolated final class OrganRenderer: SourceRenderer {
     let voice: OSAllocatedUnfairLock<OrganVoice>
-    private(set) var node: AVAudioSourceNode!
 
     init(sampleRate: Double) {
-        self.sampleRate = sampleRate
-        let voice = OSAllocatedUnfairLock(initialState: OrganVoice(sampleRate: sampleRate))
-        self.voice = voice
-        node = AVAudioSourceNode { _, _, frameCount, bufferList in
-            let buffers = UnsafeMutableAudioBufferListPointer(bufferList)
-            guard let data = buffers[0].mData?.assumingMemoryBound(to: Float.self) else { return noErr }
-            let samples = UnsafeMutableBufferPointer(start: data, count: Int(frameCount))
-            voice.withLock { $0.render(into: samples) }
-            return noErr
-        }
+        voice = OSAllocatedUnfairLock(initialState: OrganVoice(sampleRate: sampleRate))
+    }
+
+    func render(into buffer: UnsafeMutableBufferPointer<Float>) {
+        voice.withLock { $0.render(into: buffer) }
     }
 }

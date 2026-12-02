@@ -13,9 +13,9 @@ final class ClickPlayer: MetronomeOutput {
 
     func start(_ settings: MetronomeSettings, onBeat: @escaping @MainActor (Int) -> Void) throws {
         if renderer == nil {
-            try output.prepareSession()
-            let renderer = ClickRenderer(sampleRate: output.sampleRate)
-            output.attach(renderer.node, sampleRate: renderer.sampleRate)
+            let sampleRate = try output.activate()
+            let renderer = ClickRenderer(sampleRate: sampleRate)
+            output.addSource(renderer, sampleRate: sampleRate)
             self.renderer = renderer
         }
         renderer?.begin(settings, onBeat: onBeat)
@@ -40,10 +40,9 @@ private nonisolated struct ClickState: Sendable {
     var onBeat: (@MainActor @Sendable (Int) -> Void)?
 }
 
-private nonisolated final class ClickRenderer: @unchecked Sendable {
+private nonisolated final class ClickRenderer: SourceRenderer {
     let sampleRate: Double
     let state = OSAllocatedUnfairLock(initialState: ClickState())
-    private(set) var node: AVAudioSourceNode!
     private let sounds: [ClickSound: [Float]]
 
     init(sampleRate: Double) {
@@ -53,35 +52,29 @@ private nonisolated final class ClickRenderer: @unchecked Sendable {
             .normal: Self.click(hz: 1_320, level: 0.6, sampleRate: sampleRate),
             .subdivision: Self.click(hz: 990, level: 0.3, sampleRate: sampleRate),
         ]
-        let state = self.state
-        let sounds = self.sounds
-        node = AVAudioSourceNode { _, _, frameCount, bufferList in
-            let buffers = UnsafeMutableAudioBufferListPointer(bufferList)
-            guard let data = buffers[0].mData?.assumingMemoryBound(to: Float.self) else { return noErr }
-            let frames = Int(frameCount)
-            let output = UnsafeMutableBufferPointer(start: data, count: frames)
-            for index in output.indices { output[index] = 0 }
+    }
 
-            state.withLock { state in
-                guard state.schedule != nil else { state.ringing = []; return }
-                // Finish clicks still ringing from the last block.
-                state.ringing = state.ringing.compactMap { voice in
-                    Self.mix(sounds[voice.sound]!, from: voice.position, into: output, at: 0)
-                        .map { (voice.sound, $0) }
+    func render(into output: UnsafeMutableBufferPointer<Float>) {
+        for index in output.indices { output[index] = 0 }
+        let sounds = self.sounds
+        state.withLock { state in
+            guard state.schedule != nil else { state.ringing = []; return }
+            // Finish clicks still ringing from the last block.
+            state.ringing = state.ringing.compactMap { ringing in
+                Self.mix(sounds[ringing.sound]!, from: ringing.position, into: output, at: 0)
+                    .map { (ringing.sound, $0) }
+            }
+            for event in state.schedule!.clicks(inNext: output.count) {
+                if event.click.beat != state.lastBeat, let onBeat = state.onBeat {
+                    let beat = event.click.beat
+                    DispatchQueue.main.async { onBeat(beat) }
                 }
-                for event in state.schedule!.clicks(inNext: frames) {
-                    if event.click.beat != state.lastBeat, let onBeat = state.onBeat {
-                        let beat = event.click.beat
-                        DispatchQueue.main.async { onBeat(beat) }
-                    }
-                    state.lastBeat = event.click.beat
-                    guard let sound = event.click.sound else { continue }
-                    if let position = Self.mix(sounds[sound]!, from: 0, into: output, at: event.offset) {
-                        state.ringing.append((sound, position))
-                    }
+                state.lastBeat = event.click.beat
+                guard let sound = event.click.sound else { continue }
+                if let position = Self.mix(sounds[sound]!, from: 0, into: output, at: event.offset) {
+                    state.ringing.append((sound, position))
                 }
             }
-            return noErr
         }
     }
 

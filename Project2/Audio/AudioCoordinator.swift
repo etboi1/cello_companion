@@ -1,64 +1,6 @@
 import Foundation
 import Observation
 
-/// The microphone as Detect sees it: a stream of detected frequencies.
-/// The real one listens through the audio engine; tests use a fake.
-protocol PitchInput: AnyObject {
-    func requestPermission() async -> Bool
-    /// Starts listening; `onFrequency` gets each estimate, or nil for silence.
-    func start(onFrequency: @escaping @MainActor (Double?) -> Void) throws
-    func stop()
-}
-
-/// Plays the Drone. Calling `play` while playing changes Pitch smoothly.
-protocol DroneOutput: AnyObject {
-    func play(frequency: Double, timbre: DroneTimbre) throws
-    func stop()
-}
-
-/// Plays the Metronome's clicks; `onBeat` reports each beat block as it sounds.
-protocol MetronomeOutput: AnyObject {
-    func start(_ settings: MetronomeSettings, onBeat: @escaping @MainActor (Int) -> Void) throws
-    /// New settings take effect from the next click.
-    func update(_ settings: MetronomeSettings)
-    func stop()
-}
-
-/// Records takes from the microphone to `.m4a` files.
-protocol RecordingInput: AnyObject {
-    func requestPermission() async -> Bool
-    /// Starts a new take and returns the file it's being recorded to.
-    func start() throws -> URL
-    func pause()
-    func resume()
-    /// Finishes the take and returns its length in seconds.
-    func stop() -> TimeInterval
-    /// The current input level, 0 (silence) to 1.
-    var level: Float { get }
-    /// Seconds recorded so far (not counting pauses).
-    var currentTime: TimeInterval { get }
-    func delete(_ file: URL)
-}
-
-/// A finished recording waiting to be saved or discarded.
-struct RecordedTake: Equatable {
-    let file: URL
-    let duration: TimeInterval
-}
-
-enum RecordingState: Equatable {
-    case none
-    case recording(URL)
-    case paused(URL)
-    case stopped(RecordedTake)
-
-    var isRecording: Bool { if case .recording = self { true } else { false } }
-    var isPaused: Bool { if case .paused = self { true } else { false } }
-    var take: RecordedTake? { if case .stopped(let take) = self { take } else { nil } }
-    /// Recording or paused: the microphone belongs to the recorder.
-    var isCapturing: Bool { isRecording || isPaused }
-}
-
 /// The single model every screen uses for Detect, Drone, Metronome, and
 /// Recording, enforcing the audio rules:
 ///
@@ -86,6 +28,18 @@ final class AudioCoordinator {
     enum RecordingProblem: Equatable {
         case microphoneDenied
         case unavailable
+    }
+
+    enum PlaybackProblem: Equatable {
+        case droneUnavailable
+        case metronomeUnavailable
+
+        var message: String {
+            switch self {
+            case .droneUnavailable: "The drone couldn't start."
+            case .metronomeUnavailable: "The metronome couldn't start."
+            }
+        }
     }
 
     // MARK: State
@@ -134,7 +88,7 @@ final class AudioCoordinator {
     private(set) var recordingProblem: RecordingProblem?
 
     /// The Drone or Metronome couldn't start.
-    private(set) var playbackProblem: String?
+    private(set) var playbackProblem: PlaybackProblem?
 
     /// Empty blocks in a row (about half a second) before the readout clears.
     /// Fewer than this are treated as a dropout and keep the last frequency.
@@ -167,10 +121,16 @@ final class AudioCoordinator {
         droneTimbre = settings.string(forKey: Keys.droneTimbre).flatMap(DroneTimbre.init(rawValue:)) ?? .organ
     }
 
-    /// Something is making sound or recording, so Detect must stay off.
-    var isDetectBlocked: Bool {
-        isDronePlaying || isMetronomePlaying || recording.isCapturing
+    /// What's making sound or recording, and so keeping Detect off.
+    var detectBlockers: [DetectBlocker] {
+        var blockers: [DetectBlocker] = []
+        if isDronePlaying { blockers.append(.drone) }
+        if isMetronomePlaying { blockers.append(.metronome) }
+        if recording.isCapturing { blockers.append(.recording) }
+        return blockers
     }
+
+    private var isDetectBlocked: Bool { !detectBlockers.isEmpty }
 
     // MARK: Detect
 
@@ -268,7 +228,7 @@ final class AudioCoordinator {
             playbackProblem = nil
             blockDetect()
         } catch {
-            playbackProblem = "The drone couldn't start."
+            playbackProblem = .droneUnavailable
         }
     }
 
@@ -301,7 +261,7 @@ final class AudioCoordinator {
             playbackProblem = nil
             blockDetect()
         } catch {
-            playbackProblem = "The metronome couldn't start."
+            playbackProblem = .metronomeUnavailable
         }
     }
 

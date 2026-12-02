@@ -32,6 +32,12 @@ struct Metronome: View {
                         .foregroundStyle(.secondary)
 
                     playButton
+
+                    if let problem = audio.playbackProblem, problem == .metronomeUnavailable {
+                        Text(problem.message)
+                            .font(isWide ? .callout : .caption)
+                            .foregroundStyle(.red)
+                    }
                 }
                 .padding(isWide ? 32 : 20)
                 .frame(maxWidth: isWide ? 900 : 560)

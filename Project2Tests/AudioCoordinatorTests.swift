@@ -188,10 +188,25 @@ struct AudioCoordinatorTests {
         #expect(!microphone.isRunning)        // the metronome is still playing
 
         audio.stopMetronome()
-        await Task.yield()
-        try? await Task.sleep(for: .milliseconds(10))
-        #expect(microphone.isRunning)
+        try? await eventually { microphone.isRunning }
         #expect(audio.detectStatus == .listening)
+    }
+
+    @Test func detectNamesWhatIsBlockingIt() async {
+        #expect(audio.detectBlockers.isEmpty)
+
+        audio.startDrone()
+        #expect(audio.detectBlockers == [.drone])
+
+        audio.startMetronome()
+        #expect(audio.detectBlockers == [.drone, .metronome])
+
+        audio.stopDrone()
+        #expect(audio.detectBlockers == [.metronome])
+
+        audio.stopMetronome()
+        await audio.startRecording()
+        #expect(audio.detectBlockers == [.recording])
     }
 
     @Test func theDronePitchStaysInTheTimbresRange() {

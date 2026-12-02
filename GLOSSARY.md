@@ -52,6 +52,10 @@ _Avoid_: Note, entry, log
 An audio clip captured inside, and owned by, a single Practice Note.
 _Avoid_: Clip, audio, memo
 
+**Take**:
+Audio just captured in the recorder and not yet saved; saving it to a Practice Note makes it a Recording, and discarding it deletes it.
+_Avoid_: Draft, clip
+
 **Trim**:
 Shortening a recording by removing audio from its start and/or end.
 _Avoid_: Crop, cut, edit

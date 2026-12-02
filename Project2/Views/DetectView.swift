@@ -4,11 +4,6 @@ import SwiftUI
 // in by the caller; it's empty until the drone and metronome exist (tickets
 // 03, 05) and the blocked popup is wired to the coordinator (ticket 07).
 
-/// What's playing that stops Detect from listening.
-enum DetectBlocker: String, CaseIterable {
-    case drone, metronome
-}
-
 struct DetectView: View {
     /// Playback that's running when Detect opens. While non-empty, Detect
     /// doesn't listen and the "Stop … to tune" popup is shown.
@@ -39,7 +34,7 @@ struct DetectView: View {
     private var statusText: String {
         switch audio.detectStatus {
         case .listening, .off: "Play to tune"
-        case .blockedByPlayback: "Stop the drone and metronome to tune"
+        case .blockedByPlayback: DetectBlocker.message(for: audio.detectBlockers)
         case .microphoneDenied: "Microphone access is off"
         case .unavailable: "Microphone unavailable"
         }
@@ -201,8 +196,7 @@ struct DetectView: View {
     }
 
     private var blockedTitle: String {
-        let names = DetectBlocker.allCases.filter(remainingBlockers.contains).map(\.rawValue)
-        return "Stop the \(names.joined(separator: " and ")) to tune"
+        DetectBlocker.message(for: remainingBlockers)
     }
 }
 

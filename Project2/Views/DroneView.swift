@@ -55,6 +55,12 @@ struct DroneView: View {
                         }
                     }
 
+                    if let problem = audio.playbackProblem, problem == .droneUnavailable {
+                        Text(problem.message)
+                            .font(isWide ? .callout : .caption)
+                            .foregroundStyle(.red)
+                    }
+
                     Text("\(timbre.label) drone range: \(timbre.range.description)")
                         .font(isWide ? .callout : .caption)
                         .foregroundStyle(.secondary)
