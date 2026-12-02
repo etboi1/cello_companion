@@ -50,7 +50,7 @@ private struct PracticeNotesList: View {
             } else {
                 List {
                     ForEach(journal?.days ?? []) { day in
-                        Section(day.day.formatted(.dateTime.weekday(.wide).month(.abbreviated).day().year())) {
+                        Section(day.startOfDay.formatted(.dateTime.weekday(.wide).month(.abbreviated).day().year())) {
                             ForEach(day.practiceNotes) { practiceNote in
                                 Button {
                                     router.push(.practiceNote(practiceNote))
@@ -79,6 +79,14 @@ private struct PracticeNotesList: View {
             ToolbarItem(placement: .navigation) {
                 accountMenu
             }
+        }
+        .alert("Couldn't Update Practice Note", isPresented: Binding(
+            get: { journal?.writeFailure != nil },
+            set: { if !$0 { journal?.dismissWriteFailure() } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(journal?.writeFailure ?? "")
         }
         .alert("Couldn't log out", isPresented: Binding(
             get: { logOutError != nil },

@@ -111,7 +111,7 @@ struct PracticeNoteEditor: View {
             }
         }
         .onAppear {
-            isNew = !(journal?.practiceNotes.contains { $0.id == practiceNote.id } ?? false)
+            isNew = !(journal?.isSaved(practiceNote) ?? false)
             if isNew { focusedField = .title }
         }
         .onDisappear(perform: save)
@@ -127,28 +127,14 @@ struct PracticeNoteEditor: View {
     }
 
     private func save() {
-        guard !isDeleted, let journal else { return }
-        let edited = edited
-        Task {
-            do {
-                try await journal.save(edited)
-            } catch {
-                print("PracticeNoteEditor: couldn't save Practice Note \(edited.id): \(error)")
-            }
-        }
+        guard !isDeleted else { return }
+        journal?.saveInBackground(edited)
     }
 
     private func delete() {
         isDeleted = true
-        if let journal, !isNew {
-            let practiceNote = practiceNote
-            Task {
-                do {
-                    try await journal.delete(practiceNote)
-                } catch {
-                    print("PracticeNoteEditor: couldn't delete Practice Note \(practiceNote.id): \(error)")
-                }
-            }
+        if !isNew {
+            journal?.deleteInBackground(practiceNote)
         }
         router.pop()
     }

@@ -7,7 +7,7 @@ struct BottomBar: View {
         HStack {
             item("Tuner", "tuningfork", .tuner)
             item("Metronome", "metronome", .metronome)
-            item("Notes", "note.text", .notes)
+            item("Notes", "note.text", .practiceNotes)
         }
         .padding(.vertical, 8)
         .background(.bar)

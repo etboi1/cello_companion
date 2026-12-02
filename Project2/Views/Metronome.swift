@@ -329,7 +329,7 @@ private enum TimeSignature: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Number of beat blocks. In x/8 meters every eighth note gets a block.
+    /// Number of beat blocks. In x/8 meters every eighth gets a block.
     private var blockCount: Int {
         switch self {
         case .twoFour: 2

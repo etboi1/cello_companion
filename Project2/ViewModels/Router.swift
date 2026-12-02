@@ -2,7 +2,7 @@ import Foundation
 public import Combine
 
 enum AppTab: Hashable {
-    case tuner, metronome, notes
+    case tuner, metronome, practiceNotes
 }
 
 @MainActor

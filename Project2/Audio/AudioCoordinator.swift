@@ -14,7 +14,8 @@ protocol PitchInput: AnyObject {
 ///
 /// - Nothing listens at launch until the Detect view appears (the app opens
 ///   on it, so Detect is the only thing on).
-/// - Detect listens only while the Detect view is on screen.
+/// - Detect listens only while the Detect view is on screen (and the app is
+///   in the foreground).
 @Observable
 final class AudioCoordinator {
     enum DetectStatus: Equatable {
@@ -44,6 +45,28 @@ final class AudioCoordinator {
 
     func detectViewAppeared() async {
         isDetectViewVisible = true
+        await startDetectIfVisible()
+    }
+
+    func detectViewDisappeared() {
+        isDetectViewVisible = false
+        stopDetect()
+    }
+
+    /// The app moved to the background: stop listening, but remember whether
+    /// the Detect view is showing so it can resume.
+    func appWentToBackground() {
+        stopDetect()
+    }
+
+    /// The app came back to the foreground, possibly from Settings after the
+    /// user allowed the microphone: resume Detect if its view is showing.
+    func appBecameActive() async {
+        await startDetectIfVisible()
+    }
+
+    private func startDetectIfVisible() async {
+        guard isDetectViewVisible, detectStatus != .listening else { return }
         let granted = await pitchInput.requestPermission()
 
         // The user may have left Detect while the permission prompt was up.
@@ -75,8 +98,7 @@ final class AudioCoordinator {
         }
     }
 
-    func detectViewDisappeared() {
-        isDetectViewVisible = false
+    private func stopDetect() {
         if detectStatus == .listening {
             pitchInput.stop()
         }

@@ -3,6 +3,8 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject var router: Router
     @Environment(AccountService.self) private var accounts
+    @Environment(AudioCoordinator.self) private var audio
+    @Environment(\.scenePhase) private var scenePhase
     @State private var isWideLayout = false
     /// The logged-in user's Practice Journal; nil when logged out.
     @State private var journal: PracticeJournal?
@@ -18,7 +20,7 @@ struct RootView: View {
         switch router.selectedTab {
         case .tuner:     Tuner()
         case .metronome: Metronome()
-        case .notes:     PracticeNotes()
+        case .practiceNotes: PracticeNotes()
         }
     }
 
@@ -36,7 +38,7 @@ struct RootView: View {
                     switch destination {
                     case .practiceNote(let practiceNote): PracticeNoteEditor(practiceNote: practiceNote)
                     case .recorder: Recorder()
-                    default: EmptyView()   // see note below
+                    default: EmptyView()   // see comment below
                     }
                 }
         }
@@ -44,6 +46,15 @@ struct RootView: View {
         .onGeometryChange(for: Bool.self) { $0.size.isWideLayout } action: { isWideLayout = $0 }
         .environment(\.isWideLayout, isWideLayout)
         .environment(journal)
+        .onChange(of: scenePhase) { _, phase in
+            // Only background/active: a permission prompt makes the app
+            // briefly inactive, which shouldn't stop Detect.
+            switch phase {
+            case .background: audio.appWentToBackground()
+            case .active: Task { await audio.appBecameActive() }
+            default: break
+            }
+        }
         .task(id: accounts.currentAccount?.uid) {
             // One journal per logged-in user, replaced on log in / log out.
             journal?.stopListening()

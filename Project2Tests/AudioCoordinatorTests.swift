@@ -42,7 +42,7 @@ struct AudioCoordinatorTests {
         #expect(audio.detectedFrequency == 220)
     }
 
-    /// Real input has the odd empty block mid-note; the readout shouldn't
+    /// Real input has the odd empty block in the middle of a held pitch; the readout shouldn't
     /// flicker to blank for those.
     @Test func aBriefDropoutKeepsTheLastFrequency() async {
         await audio.detectViewAppeared()
@@ -81,6 +81,41 @@ struct AudioCoordinatorTests {
 
         #expect(audio.detectStatus == .off)
         #expect(!microphone.isRunning)
+    }
+
+    @Test func allowingTheMicrophoneInSettingsStartsDetectOnReturn() async {
+        microphone.permissionGranted = false
+        await audio.detectViewAppeared()
+        #expect(audio.detectStatus == .microphoneDenied)
+
+        microphone.permissionGranted = true   // the user allowed it in Settings
+        await audio.appBecameActive()
+
+        #expect(audio.detectStatus == .listening)
+        #expect(microphone.isRunning)
+    }
+
+    @Test func detectStopsInTheBackgroundAndResumesWhenTheAppReturns() async {
+        await audio.detectViewAppeared()
+
+        audio.appWentToBackground()
+        #expect(!microphone.isRunning)
+        #expect(audio.detectStatus == .off)
+
+        await audio.appBecameActive()
+        #expect(microphone.isRunning)
+        #expect(audio.detectStatus == .listening)
+    }
+
+    @Test func returningToTheAppDoesNotStartDetectOffItsView() async {
+        await audio.detectViewAppeared()
+        audio.detectViewDisappeared()
+
+        audio.appWentToBackground()
+        await audio.appBecameActive()
+
+        #expect(!microphone.isRunning)
+        #expect(audio.detectStatus == .off)
     }
 
     @Test func aMicrophoneThatFailsToStartIsReported() async {
