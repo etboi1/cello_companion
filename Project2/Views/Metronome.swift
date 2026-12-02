@@ -1,22 +1,21 @@
 import SwiftUI
 
-// UI only. Sound, and keeping the metronome running across tabs, belong to the
-// audio coordinator (not built yet). The beat blocks animate visually while
-// "playing" so the layout and tap interactions can be exercised.
+// Settings and playback live in the audio coordinator, so the Metronome keeps
+// playing (and the beat blocks keep moving) across tab changes. Tap tempo is
+// still the first version; ticket 06 replaces it.
 
 struct Metronome: View {
-    @State private var timeSignature: TimeSignature = .fourFour
-    @State private var subdivision: Subdivision = .none
-    @State private var beatSounds: [BeatSound] = TimeSignature.fourFour.defaultBeatSounds
-    @State private var bpm = Self.defaultBPM
-    @State private var isPlaying = false
-    @State private var currentBeat: Int?
+    @Environment(AudioCoordinator.self) private var audio
     @State private var tapTimes: [Date] = []
     @Environment(\.isWideLayout) private var isWide
 
-    private static let defaultBPM = 100
-    private static let bpmRange = 30...300
     private static let tapResetInterval: TimeInterval = 2
+
+    private var settings: MetronomeSettings { audio.metronome }
+    private var beatSounds: [BeatSound] { settings.beatSounds }
+    private var bpm: Int { settings.bpm }
+    private var isPlaying: Bool { audio.isMetronomePlaying }
+    private var currentBeat: Int? { audio.metronomeBeat }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -46,9 +45,6 @@ struct Metronome: View {
                 .frame(maxWidth: .infinity)
         }
         .navigationTitle("Metronome")
-        .task(id: TickKey(isPlaying: isPlaying, bpm: bpm, beats: beatSounds.count)) {
-            await runVisualTicks()
-        }
     }
 
     // MARK: Beat blocks
@@ -64,13 +60,13 @@ struct Metronome: View {
                     accentHeight: accentHeight,
                     maxWidth: isWide ? 110 : 56
                 )
-                    .onTapGesture { beatSounds[index] = beatSounds[index].next }
+                    .onTapGesture { cycleBeatSound(index) }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Beat \(index + 1)")
                     .accessibilityValue(beatSounds[index].label)
                     .accessibilityHint("Double tap to change the beat sound")
                     .accessibilityAddTraits(.isButton)
-                    .accessibilityAction { beatSounds[index] = beatSounds[index].next }
+                    .accessibilityAction { cycleBeatSound(index) }
             }
         }
         .frame(height: areaHeight, alignment: .bottom)
@@ -80,7 +76,7 @@ struct Metronome: View {
 
     private var playButton: some View {
         Button {
-            isPlaying.toggle()
+            isPlaying ? audio.stopMetronome() : audio.startMetronome()
         } label: {
             Label(isPlaying ? "Stop" : "Start", systemImage: isPlaying ? "stop.fill" : "play.fill")
                 .font((isWide ? Font.title : .title3).weight(.semibold))
@@ -107,28 +103,28 @@ struct Metronome: View {
 
     private var timeSignatureMenu: some View {
         Menu {
-            Picker("Time signature", selection: timeSignatureSelection) {
+            Picker("Time signature", selection: binding(\.timeSignature)) {
                 ForEach(TimeSignature.allCases) { signature in
                     Text(signature.label).tag(signature)
                 }
             }
         } label: {
-            controlLabel(title: "Time", value: timeSignature.label)
+            controlLabel(title: "Time", value: settings.timeSignature.label)
         }
-        .accessibilityLabel("Time signature, \(timeSignature.label)")
+        .accessibilityLabel("Time signature, \(settings.timeSignature.label)")
     }
 
     private var subdivisionMenu: some View {
         Menu {
-            Picker("Subdivision", selection: $subdivision) {
+            Picker("Subdivision", selection: binding(\.subdivision)) {
                 ForEach(Subdivision.allCases) { option in
                     Text(option.menuLabel).tag(option)
                 }
             }
         } label: {
-            controlLabel(title: "Subdivision", value: subdivision.shortLabel)
+            controlLabel(title: "Subdivision", value: settings.subdivision.shortLabel)
         }
-        .accessibilityLabel("Subdivision, \(subdivision.menuLabel)")
+        .accessibilityLabel("Subdivision, \(settings.subdivision.menuLabel)")
     }
 
     private var tapButton: some View {
@@ -141,7 +137,7 @@ struct Metronome: View {
     private var tempoStepper: some View {
         HStack(spacing: 0) {
             tempoButton(symbol: "minus", change: -1)
-                .disabled(bpm <= Self.bpmRange.lowerBound)
+                .disabled(bpm <= MetronomeSettings.tempoRange.lowerBound)
                 .accessibilityLabel("Decrease tempo")
 
             VStack(spacing: 0) {
@@ -157,7 +153,7 @@ struct Metronome: View {
             .accessibilityLabel("Tempo \(bpm) beats per minute")
 
             tempoButton(symbol: "plus", change: 1)
-                .disabled(bpm >= Self.bpmRange.upperBound)
+                .disabled(bpm >= MetronomeSettings.tempoRange.upperBound)
                 .accessibilityLabel("Increase tempo")
         }
         .frame(height: controlHeight)
@@ -197,19 +193,18 @@ struct Metronome: View {
 
     // MARK: Behaviour
 
-    private var timeSignatureSelection: Binding<TimeSignature> {
-        Binding(
-            get: { timeSignature },
-            set: { newValue in
-                timeSignature = newValue
-                beatSounds = newValue.defaultBeatSounds
-                currentBeat = nil
-            }
-        )
+    /// A binding to one Metronome setting (the settings clamp and reset
+    /// themselves, e.g. a new time signature resets the beat sounds).
+    private func binding<Value>(_ keyPath: WritableKeyPath<MetronomeSettings, Value>) -> Binding<Value> {
+        Binding(get: { audio.metronome[keyPath: keyPath] }, set: { audio.metronome[keyPath: keyPath] = $0 })
+    }
+
+    private func cycleBeatSound(_ index: Int) {
+        audio.metronome.beatSounds[index] = beatSounds[index].next
     }
 
     private func setBPM(_ value: Int) {
-        withAnimation { bpm = min(max(value, Self.bpmRange.lowerBound), Self.bpmRange.upperBound) }
+        withAnimation { audio.metronome.bpm = value }
     }
 
     /// Tempo is the average interval of the last 4 taps. A pause of more than
@@ -227,28 +222,9 @@ struct Metronome: View {
         guard averageInterval > 0 else { return }
         setBPM(Int((60 / averageInterval).rounded()))
     }
-
-    private func runVisualTicks() async {
-        guard isPlaying else {
-            currentBeat = nil
-            return
-        }
-        var beat = 0
-        while !Task.isCancelled {
-            currentBeat = beat
-            try? await Task.sleep(for: .seconds(60.0 / Double(bpm)))
-            beat = (beat + 1) % max(beatSounds.count, 1)
-        }
-    }
 }
 
 // MARK: - Supporting views & UI state
-
-private struct TickKey: Equatable {
-    let isPlaying: Bool
-    let bpm: Int
-    let beats: Int
-}
 
 private struct BeatBlock: View {
     let sound: BeatSound
@@ -291,92 +267,7 @@ private struct BeatBlock: View {
     }
 }
 
-private enum BeatSound: Equatable {
-    case accent, normal, silent
-
-    var next: BeatSound {
-        switch self {
-        case .accent: .normal
-        case .normal: .silent
-        case .silent: .accent
-        }
-    }
-
-    var label: String {
-        switch self {
-        case .accent: "Accent"
-        case .normal: "Normal"
-        case .silent: "Silent"
-        }
-    }
-}
-
-private enum TimeSignature: String, CaseIterable, Identifiable {
-    case twoFour, threeFour, fourFour, fiveFour, threeEight, sixEight, nineEight, twelveEight
-
-    var id: Self { self }
-
-    var label: String {
-        switch self {
-        case .twoFour: "2/4"
-        case .threeFour: "3/4"
-        case .fourFour: "4/4"
-        case .fiveFour: "5/4"
-        case .threeEight: "3/8"
-        case .sixEight: "6/8"
-        case .nineEight: "9/8"
-        case .twelveEight: "12/8"
-        }
-    }
-
-    /// Number of beat blocks. In x/8 meters every eighth gets a block.
-    private var blockCount: Int {
-        switch self {
-        case .twoFour: 2
-        case .threeFour, .threeEight: 3
-        case .fourFour: 4
-        case .fiveFour: 5
-        case .sixEight: 6
-        case .nineEight: 9
-        case .twelveEight: 12
-        }
-    }
-
-    /// Beat 1 is always accented; compound x/8 meters also accent each
-    /// dotted-quarter pulse (e.g. beats 1 and 4 in 6/8).
-    var defaultBeatSounds: [BeatSound] {
-        let compound: Bool = [.sixEight, .nineEight, .twelveEight].contains(self)
-        return (0..<blockCount).map { index in
-            if index == 0 || (compound && index % 3 == 0) { return .accent }
-            return .normal
-        }
-    }
-}
-
-private enum Subdivision: CaseIterable, Identifiable {
-    case none, two, three, four
-
-    var id: Self { self }
-
-    var shortLabel: String {
-        switch self {
-        case .none: "♩"
-        case .two: "♫"
-        case .three: "3"
-        case .four: "4"
-        }
-    }
-
-    var menuLabel: String {
-        switch self {
-        case .none: "None"
-        case .two: "2 per beat"
-        case .three: "3 per beat (triplets)"
-        case .four: "4 per beat"
-        }
-    }
-}
-
 #Preview {
     NavigationStack { Metronome() }
+        .environment(AudioCoordinator.forPreview())
 }

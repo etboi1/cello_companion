@@ -1,15 +1,16 @@
 import SwiftUI
 
-// UI only. Sound, and keeping the drone playing across tabs (with a "now
-// playing" indicator), belong to the audio coordinator (not built yet).
+// The selection and playback live in the audio coordinator, so the Drone keeps
+// playing (and the screen shows it) across tab changes.
 
 struct DroneView: View {
-    /// Remembered between launches (device-local setting, per the docs).
-    @AppStorage("droneTimbre") private var timbre: DroneTimbre = .cello
-    @State private var pitchClass: PitchClass = .c
-    @State private var octave = 2
-    @State private var isPlaying = false
+    @Environment(AudioCoordinator.self) private var audio
     @Environment(\.isWideLayout) private var isWide
+
+    private var timbre: DroneTimbre { audio.droneTimbre }
+    private var pitchClass: PitchClass { audio.dronePitch.pitchClass }
+    private var octave: Int { audio.dronePitch.octave }
+    private var isPlaying: Bool { audio.isDronePlaying }
 
     private var spacing: CGFloat { isWide ? 16 : 10 }
     private var contentPadding: CGFloat { isWide ? 32 : 20 }
@@ -75,12 +76,11 @@ struct DroneView: View {
             .frame(maxWidth: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear(perform: clampOctave)
     }
 
     private var playButton: some View {
         Button {
-            isPlaying.toggle()
+            isPlaying ? audio.stopDrone() : audio.startDrone()
         } label: {
             VStack(spacing: 2) {
                 Image(systemName: isPlaying ? "stop.fill" : "play.fill")
@@ -118,18 +118,13 @@ struct DroneView: View {
         }
     }
 
+    /// The coordinator keeps the Pitch inside the new timbre's range.
     private var timbreSelection: Binding<DroneTimbre> {
-        Binding(
-            get: { timbre },
-            set: { newTimbre in
-                timbre = newTimbre
-                clampOctave()
-            }
-        )
+        Binding(get: { audio.droneTimbre }, set: { audio.droneTimbre = $0 })
     }
 
-    private func clampOctave() {
-        octave = min(max(octave, allowedOctaves.lowerBound), allowedOctaves.upperBound)
+    private func select(_ pitchClass: PitchClass, octave: Int) {
+        audio.dronePitch = timbre.range.clamped(Pitch(pitchClass, octave: octave))
     }
 
     private func pitchButton(for option: PitchClass, height: CGFloat) -> some View {
@@ -137,8 +132,7 @@ struct DroneView: View {
         let isInRange = timbre.range.octaves(for: option).contains(octave)
 
         return Button {
-            pitchClass = option
-            clampOctave()
+            select(option, octave: octave)
         } label: {
             Text(option.name)
                 .font(.system(size: (height * 0.36).clamped(to: 20...46), weight: isSelected ? .semibold : .regular))
@@ -159,7 +153,7 @@ struct DroneView: View {
 
     private func octaveButton(symbol: String, change: Int) -> some View {
         Button {
-            octave += change
+            select(pitchClass, octave: octave + change)
         } label: {
             Image(systemName: symbol)
                 .font(isWide ? .title2 : .headline)
@@ -179,4 +173,5 @@ extension PitchClass {
 
 #Preview {
     NavigationStack { DroneView() }
+        .environment(AudioCoordinator.forPreview())
 }

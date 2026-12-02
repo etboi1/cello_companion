@@ -14,14 +14,7 @@ final class MicrophonePitchInput: PitchInput {
     }
 
     func start(onFrequency: @escaping @MainActor (Double?) -> Void) throws {
-        #if os(iOS)
-        let session = AVAudioSession.sharedInstance()
-        // playAndRecord so the drone, metronome, and recorder can share the
-        // session later; measurement mode turns off voice processing that
-        // would colour the cello's sound.
-        try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .allowBluetoothA2DP])
-        try session.setActive(true)
-        #endif
+        try AudioSession.activate()
 
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)

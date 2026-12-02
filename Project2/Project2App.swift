@@ -10,7 +10,13 @@ import SwiftUI
 @main
 struct Project2App: App {
     @State private var accounts: AccountService
-    @State private var audio = AudioCoordinator(pitchInput: MicrophonePitchInput())
+    @State private var audio: AudioCoordinator = {
+        let output = AudioOutputEngine()
+        return AudioCoordinator(pitchInput: MicrophonePitchInput(),
+                                droneOutput: OrganDronePlayer(output: output),
+                                metronomeOutput: ClickPlayer(output: output),
+                                recorder: SystemRecorder())
+    }()
 
     init() {
         FirebaseSetup.configure()

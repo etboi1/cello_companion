@@ -183,6 +183,7 @@ The Tuner and Metronome work without an account and offline. The journal require
   - Range rules: Detect C2–C7, organ drone C2–C7, cello drone C2–B5.
   - "In tune" threshold: ±5 cents; needle range: ±50 cents.
   - Metronome click pattern from time signature + subdivision + beat sounds. In x/8 meters every eighth clicks, with default accents on beats 1 and 4 (6/8) or 1 (3/8). The first beat is accented by default.
+  - In x/8 meters the tempo counts dotted quarters (the felt pulse), so 6/8 at 60 BPM is 2 seconds a bar; each beat block is one eighth, and a Subdivision splits each eighth. A silent beat also silences its Subdivision clicks.
   - Tempo range 30–300 BPM; default 4/4, 100 BPM, no subdivision.
   - Tap tempo: BPM is the average interval of the last 4 taps. After a 2-second pause the tempo holds its last value and the next tap starts a fresh average.
 - **Pitch detector**: turns microphone audio into a frequency estimate, tuned for roughly 65 Hz (C2) to about 2093 Hz (C7). It sits behind the audio coordinator's input interface.

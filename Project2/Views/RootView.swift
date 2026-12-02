@@ -32,7 +32,12 @@ struct RootView: View {
                 // NavigationStack, the inset doesn't reach the root content and
                 // things like the Drone octave stepper end up under the bar.
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if showsBottomBar { BottomBar() }
+                    if showsBottomBar {
+                        VStack(spacing: 0) {
+                            NowPlayingBar()
+                            BottomBar()
+                        }
+                    }
                 }
                 .navigationDestination(for: AppDestination.self) { destination in
                     switch destination {
@@ -43,6 +48,7 @@ struct RootView: View {
                 }
         }
         .animation(.default, value: showsBottomBar)
+        .animation(.default, value: audio.isDronePlaying || audio.isMetronomePlaying)
         .onGeometryChange(for: Bool.self) { $0.size.isWideLayout } action: { isWideLayout = $0 }
         .environment(\.isWideLayout, isWideLayout)
         .environment(journal)

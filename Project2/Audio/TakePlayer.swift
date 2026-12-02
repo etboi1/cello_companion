@@ -1,0 +1,55 @@
+import AVFoundation
+import Observation
+
+/// Plays back a finished take on the recorder screen.
+@Observable
+final class TakePlayer {
+    private(set) var isPlaying = false
+    private(set) var duration: TimeInterval = 0
+    /// Playback position in seconds; set it to seek.
+    var position: TimeInterval = 0 {
+        didSet { if !isUpdatingPosition { player?.currentTime = position } }
+    }
+
+    @ObservationIgnored private var player: AVAudioPlayer?
+    @ObservationIgnored private var isUpdatingPosition = false
+    @ObservationIgnored private var ticker: Task<Void, Never>?
+
+    func load(_ file: URL) {
+        player = try? AVAudioPlayer(contentsOf: file)
+        duration = player?.duration ?? 0
+        position = 0
+    }
+
+    func togglePlayback() {
+        isPlaying ? pause() : play()
+    }
+
+    func play() {
+        guard let player else { return }
+        try? AudioSession.activate()
+        if player.currentTime >= player.duration - 0.05 { player.currentTime = 0 }
+        player.play()
+        isPlaying = true
+        ticker = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(50))
+                self?.tick()
+            }
+        }
+    }
+
+    func pause() {
+        player?.pause()
+        isPlaying = false
+        ticker?.cancel()
+    }
+
+    private func tick() {
+        guard let player else { return }
+        isUpdatingPosition = true
+        position = player.currentTime
+        isUpdatingPosition = false
+        if !player.isPlaying { pause() }
+    }
+}

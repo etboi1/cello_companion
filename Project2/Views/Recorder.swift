@@ -1,8 +1,8 @@
 import SwiftUI
 
-// UI only. Real capture, the input level, playback, trimming and upload belong
-// to the recorder module / audio coordinator (not built yet). The timer runs
-// for real; the level meter shows placeholder motion while "recording".
+// Records through the audio coordinator (one microphone user at a time; the
+// Metronome may keep playing). Saving a take to the Practice Note comes in
+// ticket 11, and Trim is still UI-only until ticket 12.
 
 /// Full-screen recorder pushed from a Practice Note. The bottom bar is hidden
 /// (the router path is non-empty) and there's no back button, so the user can't
@@ -11,13 +11,11 @@ struct Recorder: View {
     private enum Phase { case ready, recording, paused, stopped }
 
     @EnvironmentObject private var router: Router
+    @Environment(AudioCoordinator.self) private var audio
 
-    @State private var phase: Phase = .ready
     @State private var elapsed: TimeInterval = 0
     @State private var levels: [CGFloat] = Array(repeating: 0.04, count: Self.levelCount)
-
-    @State private var isPreviewPlaying = false
-    @State private var previewPosition: TimeInterval = 0
+    @State private var takePlayer = TakePlayer()
     @State private var trimRange: ClosedRange<TimeInterval>?
 
     @State private var showingDiscardConfirmation = false
@@ -27,8 +25,17 @@ struct Recorder: View {
     private static let levelCount = 48
     private static let tick: Duration = .milliseconds(80)
 
+    private var phase: Phase {
+        switch audio.recording {
+        case .none: .ready
+        case .recording: .recording
+        case .paused: .paused
+        case .stopped: .stopped
+        }
+    }
+
     private var recordedDuration: TimeInterval {
-        guard let trimRange else { return elapsed }
+        guard let trimRange else { return audio.recording.take?.duration ?? elapsed }
         return trimRange.upperBound - trimRange.lowerBound
     }
 
@@ -43,7 +50,7 @@ struct Recorder: View {
                 let meterHeight = (size.height - (isWide ? 260 : 170)).clamped(to: 60...(isWide ? 280 : 160))
 
                 VStack(spacing: 0) {
-                    Text(formatTime(phase == .stopped ? (isPreviewPlaying || previewPosition > 0 ? previewPosition : recordedDuration) : elapsed))
+                    Text(formatTime(phase == .stopped ? (takePlayer.position > 0 ? takePlayer.position : recordedDuration) : elapsed))
                         .font(.system(size: isWide ? 96 : 56, weight: .light, design: .rounded).monospacedDigit())
                         .contentTransition(.numericText())
                         .accessibilityLabel("Time")
@@ -51,6 +58,7 @@ struct Recorder: View {
                     Text(statusText)
                         .font(isWide ? .title3 : .subheadline)
                         .foregroundStyle(phase == .recording ? Color.red : Color.secondary)
+                        .multilineTextAlignment(.center)
                         .padding(.top, 4)
 
                     LevelMeter(levels: levels, isActive: phase == .recording)
@@ -78,18 +86,21 @@ struct Recorder: View {
         .background(.background)
         .navigationBarBackButtonHidden(true)
         .navigationTitle("")
-        .task(id: phase) { await runRecordingClock() }
-        .task(id: isPreviewPlaying) { await runPreviewClock() }
+        .task(id: phase) { await followRecording() }
         .alert("Discard this recording?", isPresented: $showingDiscardConfirmation) {
-            Button("Discard", role: .destructive) { router.pop() }
+            Button("Discard", role: .destructive) {
+                takePlayer.pause()
+                audio.discardRecording()
+                router.pop()
+            }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("The audio you just recorded will be lost.")
         }
         .sheet(isPresented: $showingTrim) {
-            TrimSheet(title: "New Recording", durationSeconds: elapsed, initialRange: trimRange) { start, end in
+            TrimSheet(title: "New Recording", durationSeconds: audio.recording.take?.duration ?? 0, initialRange: trimRange) { start, end in
                 trimRange = start...end
-                previewPosition = 0
+                takePlayer.position = 0
             }
         }
     }
@@ -114,11 +125,13 @@ struct Recorder: View {
     }
 
     private var statusText: String {
-        switch phase {
-        case .ready: "Tap record to start"
-        case .recording: "Recording"
-        case .paused: "Paused"
-        case .stopped: trimRange == nil ? "Ready to review" : "Trimmed · \(formatTime(recordedDuration))"
+        switch (phase, audio.recordingProblem) {
+        case (.ready, .microphoneDenied?): "Allow microphone access in Settings to record"
+        case (.ready, .unavailable?): "The microphone isn't available right now"
+        case (.ready, nil): "Tap record to start"
+        case (.recording, _): "Recording"
+        case (.paused, _): "Paused"
+        case (.stopped, _): trimRange == nil ? "Ready to review" : "Trimmed · \(formatTime(recordedDuration))"
         }
     }
 
@@ -135,7 +148,7 @@ struct Recorder: View {
                 size: sideSize,
                 tint: .secondary
             ) {
-                phase = phase == .paused ? .recording : .paused
+                phase == .paused ? audio.resumeRecording() : audio.pauseRecording()
             }
             .disabled(phase == .ready)
             .opacity(phase == .ready ? 0.3 : 1)
@@ -143,8 +156,8 @@ struct Recorder: View {
             // Record / stop
             Button {
                 switch phase {
-                case .ready: phase = .recording
-                case .recording, .paused: stop()
+                case .ready: Task { await audio.startRecording() }
+                case .recording, .paused: audio.stopRecording()
                 case .stopped: break
                 }
             } label: {
@@ -171,26 +184,26 @@ struct Recorder: View {
     // MARK: Review controls (after stopping)
 
     private var reviewControls: some View {
-        VStack(spacing: 20) {
+        @Bindable var takePlayer = takePlayer
+        return VStack(spacing: 20) {
             HStack(spacing: 12) {
                 Button {
-                    if previewPosition >= recordedDuration { previewPosition = 0 }
-                    isPreviewPlaying.toggle()
+                    takePlayer.togglePlayback()
                 } label: {
-                    Image(systemName: isPreviewPlaying ? "pause.circle.fill" : "play.circle.fill")
+                    Image(systemName: takePlayer.isPlaying ? "pause.circle.fill" : "play.circle.fill")
                         .font(.system(size: isWide ? 56 : 44))
                         .foregroundStyle(Color.accentColor)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(isPreviewPlaying ? "Pause playback" : "Play recording")
+                .accessibilityLabel(takePlayer.isPlaying ? "Pause playback" : "Play recording")
 
-                Slider(value: $previewPosition, in: 0...max(recordedDuration, 0.1))
+                Slider(value: $takePlayer.position, in: 0...max(takePlayer.duration, 0.1))
                     .accessibilityLabel("Playback position")
             }
 
             HStack(spacing: 12) {
                 Button(role: .destructive) {
-                    isPreviewPlaying = false
+                    takePlayer.pause()
                     showingDiscardConfirmation = true
                 } label: {
                     actionLabel("Discard", systemImage: "trash")
@@ -199,20 +212,14 @@ struct Recorder: View {
                 .tint(.red)
 
                 Button {
-                    isPreviewPlaying = false
+                    takePlayer.pause()
                     showingTrim = true
                 } label: {
                     actionLabel("Trim", systemImage: "timeline.selection")
                 }
                 .buttonStyle(.bordered)
-
-                Button {
-                    isPreviewPlaying = false
-                    router.pop()
-                } label: {
-                    actionLabel("Save", systemImage: "checkmark")
-                }
-                .buttonStyle(.borderedProminent)
+                // Save comes with ticket 11 (uploading the take to the
+                // Practice Note); until then a take can only be discarded.
             }
         }
     }
@@ -236,36 +243,28 @@ struct Recorder: View {
         .accessibilityLabel(label)
     }
 
-    // MARK: Clocks
+    // MARK: Following the recorder
 
-    private func stop() {
-        phase = .stopped
-        levels = Array(repeating: 0.04, count: Self.levelCount)
-        previewPosition = 0
-    }
-
-    private func runRecordingClock() async {
-        guard phase == .recording else { return }
-        while !Task.isCancelled {
-            try? await Task.sleep(for: Self.tick)
-            guard !Task.isCancelled else { return }
-            elapsed += 0.08
-            // Placeholder level until the recorder supplies real input levels.
-            let level = CGFloat.random(in: 0.15...0.95)
-            levels = Array(levels.dropFirst()) + [level]
-        }
-    }
-
-    private func runPreviewClock() async {
-        guard isPreviewPlaying else { return }
-        while !Task.isCancelled {
-            try? await Task.sleep(for: Self.tick)
-            guard !Task.isCancelled else { return }
-            previewPosition = min(previewPosition + 0.08, recordedDuration)
-            if previewPosition >= recordedDuration {
-                isPreviewPlaying = false
-                return
+    /// While recording, polls the elapsed time and input level; once stopped,
+    /// loads the take for playback.
+    private func followRecording() async {
+        switch phase {
+        case .stopped:
+            levels = Array(repeating: 0.04, count: Self.levelCount)
+            if let take = audio.recording.take {
+                takePlayer.load(take.file)
+                elapsed = take.duration
             }
+        case .recording:
+            while !Task.isCancelled {
+                elapsed = audio.recordingTime
+                levels = Array(levels.dropFirst()) + [CGFloat(max(audio.recordingLevel, 0.04))]
+                try? await Task.sleep(for: Self.tick)
+            }
+        case .paused:
+            elapsed = audio.recordingTime
+        case .ready:
+            elapsed = 0
         }
     }
 }
@@ -426,4 +425,5 @@ private func formatTime(_ seconds: TimeInterval) -> String {
 #Preview {
     NavigationStack { Recorder() }
         .environmentObject(Router())
+        .environment(AudioCoordinator.forPreview())
 }

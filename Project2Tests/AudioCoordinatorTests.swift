@@ -1,13 +1,19 @@
+import Foundation
 import Testing
 @testable import Project2
 
 @MainActor
 struct AudioCoordinatorTests {
     let microphone = FakePitchInput()
+    let droneOutput = FakeDroneOutput()
+    let metronomeOutput = FakeMetronomeOutput()
+    let recorder = FakeRecorder()
+    let settings = UserDefaults(suiteName: "AudioCoordinatorTests-\(UUID().uuidString)")!
     let audio: AudioCoordinator
 
     init() {
-        audio = AudioCoordinator(pitchInput: microphone)
+        audio = AudioCoordinator(pitchInput: microphone, droneOutput: droneOutput,
+                                 metronomeOutput: metronomeOutput, recorder: recorder, settings: settings)
     }
 
     @Test func nothingListensUntilTheDetectViewAppears() {
@@ -124,6 +130,258 @@ struct AudioCoordinatorTests {
 
         #expect(audio.detectStatus == .unavailable)
         #expect(!microphone.isRunning)
+    }
+
+    // MARK: Drone
+
+    @Test func theDroneSoundsTheSelectedPitchAtTheReferencePitch() {
+        audio.dronePitch = Pitch(.a, octave: 3)
+        audio.startDrone()
+
+        #expect(audio.isDronePlaying)
+        #expect(droneOutput.frequency.map { abs($0 - 220) < 0.001 } == true)
+
+        audio.referencePitch = 415
+        #expect(droneOutput.frequency.map { abs($0 - 207.5) < 0.001 } == true)
+
+        audio.dronePitch = Pitch(.e, octave: 3)
+        #expect(droneOutput.frequency.map { abs($0 - 155.449) < 0.01 } == true)   // E3 at A4 = 415
+    }
+
+    @Test func stoppingTheDroneSilencesIt() {
+        audio.startDrone()
+        audio.stopDrone()
+
+        #expect(!audio.isDronePlaying)
+        #expect(droneOutput.frequency == nil)
+    }
+
+    @Test func switchingViewsAndTabsLeavesTheDronePlayingAndDetectOff() async {
+        audio.startDrone()
+
+        await audio.detectViewAppeared()      // switched to Detect
+        #expect(audio.isDronePlaying)
+        #expect(!microphone.isRunning)
+        #expect(audio.detectStatus == .blockedByPlayback)
+
+        audio.detectViewDisappeared()         // switched tab
+        #expect(audio.isDronePlaying)
+        #expect(droneOutput.frequency != nil)
+    }
+
+    @Test func startingTheDroneWhileDetectListensStopsDetect() async {
+        await audio.detectViewAppeared()
+        #expect(microphone.isRunning)
+
+        audio.startDrone()
+
+        #expect(!microphone.isRunning)
+        #expect(audio.detectStatus == .blockedByPlayback)
+    }
+
+    @Test func stoppingTheLastPlaybackOnDetectStartsListening() async {
+        audio.startDrone()
+        audio.startMetronome()
+        await audio.detectViewAppeared()
+
+        audio.stopDrone()
+        #expect(!microphone.isRunning)        // the metronome is still playing
+
+        audio.stopMetronome()
+        await Task.yield()
+        try? await Task.sleep(for: .milliseconds(10))
+        #expect(microphone.isRunning)
+        #expect(audio.detectStatus == .listening)
+    }
+
+    @Test func theDronePitchStaysInTheTimbresRange() {
+        audio.droneTimbre = .organ
+        audio.dronePitch = Pitch(.c, octave: 7)
+
+        audio.droneTimbre = .cello            // cello stops at B5
+
+        #expect(audio.dronePitch == Pitch(.c, octave: 5))
+    }
+
+    @Test func referencePitchAndDroneTimbreAreRememberedBetweenLaunches() {
+        audio.referencePitch = 432
+        audio.droneTimbre = .organ
+
+        let nextLaunch = AudioCoordinator(pitchInput: FakePitchInput(), droneOutput: FakeDroneOutput(),
+                                          metronomeOutput: FakeMetronomeOutput(), recorder: FakeRecorder(), settings: settings)
+        #expect(nextLaunch.referencePitch == 432)
+        #expect(nextLaunch.droneTimbre == .organ)
+    }
+
+    // MARK: Metronome
+
+    @Test func theMetronomePlaysItsSettingsAndFollowsChanges() {
+        audio.metronome.bpm = 120
+        audio.startMetronome()
+
+        #expect(audio.isMetronomePlaying)
+        #expect(metronomeOutput.settings?.bpm == 120)
+
+        audio.metronome.timeSignature = .sixEight
+        #expect(metronomeOutput.settings?.timeSignature == .sixEight)
+    }
+
+    @Test func theCurrentBeatFollowsPlaybackAndClearsOnStop() {
+        audio.startMetronome()
+        metronomeOutput.reachBeat(2)
+        #expect(audio.metronomeBeat == 2)
+
+        audio.stopMetronome()
+        #expect(!audio.isMetronomePlaying)
+        #expect(metronomeOutput.settings == nil)
+        #expect(audio.metronomeBeat == nil)
+    }
+
+    @Test func detectDoesNotRunWhileTheMetronomePlays() async {
+        audio.startMetronome()
+        await audio.detectViewAppeared()
+
+        #expect(!microphone.isRunning)
+        #expect(audio.detectStatus == .blockedByPlayback)
+    }
+
+    @Test func metronomeSettingsStartFromTheDefaultsEachLaunch() {
+        #expect(audio.metronome == .default)
+    }
+
+    // MARK: Recording
+
+    @Test func aRecordingStartsPausesResumesAndStops() async {
+        await audio.startRecording()
+        #expect(audio.recording.isRecording)
+        #expect(recorder.isCapturing)
+
+        audio.pauseRecording()
+        #expect(audio.recording.isPaused)
+        #expect(!recorder.isCapturing)
+
+        audio.resumeRecording()
+        #expect(audio.recording.isRecording)
+
+        recorder.capturedSeconds = 12.5
+        audio.stopRecording()
+        #expect(audio.recording.take?.duration == 12.5)
+        #expect(!recorder.isCapturing)
+    }
+
+    @Test func discardingATakeDeletesItsFile() async throws {
+        await audio.startRecording()
+        audio.stopRecording()
+        let take = try #require(audio.recording.take)
+
+        audio.discardRecording()
+
+        #expect(recorder.deletedFiles == [take.file])
+        #expect(audio.recording == .none)
+    }
+
+    @Test func detectCannotStartDuringARecording() async {
+        await audio.startRecording()
+        await audio.detectViewAppeared()
+
+        #expect(!microphone.isRunning)
+        #expect(audio.detectStatus == .blockedByPlayback)
+    }
+
+    @Test func recordingTakesTheMicrophoneFromDetect() async {
+        await audio.detectViewAppeared()
+        await audio.startRecording()
+
+        #expect(!microphone.isRunning)
+        #expect(recorder.isCapturing)
+    }
+
+    @Test func theMetronomeCanPlayDuringARecording() async {
+        audio.startMetronome()
+        await audio.startRecording()
+
+        #expect(audio.isMetronomePlaying)
+        #expect(recorder.isCapturing)
+    }
+
+    @Test func aDeniedMicrophoneMeansNoRecording() async {
+        recorder.permissionGranted = false
+        await audio.startRecording()
+
+        #expect(audio.recording == .none)
+        #expect(audio.recordingProblem == .microphoneDenied)
+    }
+}
+
+@MainActor
+final class FakeDroneOutput: DroneOutput {
+    /// The sounding frequency, or nil when silent.
+    private(set) var frequency: Double?
+    private(set) var timbre: DroneTimbre?
+
+    func play(frequency: Double, timbre: DroneTimbre) throws {
+        self.frequency = frequency
+        self.timbre = timbre
+    }
+
+    func stop() {
+        frequency = nil
+        timbre = nil
+    }
+}
+
+@MainActor
+final class FakeMetronomeOutput: MetronomeOutput {
+    /// What's playing, or nil when stopped.
+    private(set) var settings: MetronomeSettings?
+    private var onBeat: ((Int) -> Void)?
+
+    func start(_ settings: MetronomeSettings, onBeat: @escaping @MainActor (Int) -> Void) throws {
+        self.settings = settings
+        self.onBeat = onBeat
+    }
+
+    func update(_ settings: MetronomeSettings) {
+        self.settings = settings
+    }
+
+    func stop() {
+        settings = nil
+        onBeat = nil
+    }
+
+    func reachBeat(_ beat: Int) {
+        onBeat?(beat)
+    }
+}
+
+@MainActor
+final class FakeRecorder: RecordingInput {
+    var permissionGranted = true
+    var capturedSeconds: TimeInterval = 3
+    private(set) var isCapturing = false
+    private(set) var deletedFiles: [URL] = []
+
+    func requestPermission() async -> Bool { permissionGranted }
+
+    func start() throws -> URL {
+        isCapturing = true
+        return URL(filePath: "/tmp/take-\(UUID().uuidString).m4a")
+    }
+
+    func pause() { isCapturing = false }
+    func resume() { isCapturing = true }
+
+    func stop() -> TimeInterval {
+        isCapturing = false
+        return capturedSeconds
+    }
+
+    var level: Float { isCapturing ? 0.5 : 0 }
+    var currentTime: TimeInterval { capturedSeconds }
+
+    func delete(_ file: URL) {
+        deletedFiles.append(file)
     }
 }
 

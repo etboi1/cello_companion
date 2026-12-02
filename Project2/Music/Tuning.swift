@@ -18,6 +18,15 @@ nonisolated struct PitchRange: Sendable {
         return low...max(low, high)
     }
 
+    /// The nearest pitch in this range: out-of-range pitches move to the
+    /// nearest octave that fits, keeping their pitch class where possible.
+    func clamped(_ pitch: Pitch) -> Pitch {
+        if contains(pitch) { return pitch }
+        let octaves = octaves(for: pitch.pitchClass)
+        let octave = min(max(pitch.octave, octaves.lowerBound), octaves.upperBound)
+        return Pitch(pitch.pitchClass, octave: octave)
+    }
+
     /// e.g. "C2–B5".
     var description: String { "\(lowest.name)–\(highest.name)" }
 

@@ -16,8 +16,6 @@ struct DetectView: View {
     /// Called by the popup's "Go to Drone" button.
     var onGoToDrone: () -> Void = {}
 
-    /// Remembered between launches (device-local setting, per the docs).
-    @AppStorage("referenceA4Hz") private var referenceA4Hz = ReferencePitch.default
     @Environment(\.isWideLayout) private var isWide
     @Environment(AudioCoordinator.self) private var audio
 
@@ -30,6 +28,9 @@ struct DetectView: View {
     @State private var centsTrace: [CGFloat] = []
     private static let traceLength = 40
 
+    /// Remembered between launches by the audio coordinator.
+    private var referenceA4Hz: Double { audio.referencePitch }
+
     private var reading: TuningReading? {
         audio.detectedFrequency.flatMap { TuningReading(frequency: $0, reference: referenceA4Hz) }
     }
@@ -38,6 +39,7 @@ struct DetectView: View {
     private var statusText: String {
         switch audio.detectStatus {
         case .listening, .off: "Play to tune"
+        case .blockedByPlayback: "Stop the drone and metronome to tune"
         case .microphoneDenied: "Microphone access is off"
         case .unavailable: "Microphone unavailable"
         }
@@ -76,9 +78,6 @@ struct DetectView: View {
         .onChange(of: reading?.pitch) { centsTrace = [] }
         .onChange(of: audio.detectedFrequency) { recordTrace(reading) }
         .onAppear {
-            // A stored value from an older build could be out of range.
-            referenceA4Hz = ReferencePitch.clamped(referenceA4Hz)
-
             // The popup appears every time Detect opens while something plays.
             remainingBlockers = blockedBy
             showingBlockedPopup = !blockedBy.isEmpty
@@ -91,7 +90,8 @@ struct DetectView: View {
             Text("Detect can't listen while the app is playing sound.")
         }
         .sheet(isPresented: $showingReferencePicker) {
-            ReferencePitchPicker(referenceA4Hz: $referenceA4Hz)
+            @Bindable var audio = audio
+            ReferencePitchPicker(referenceA4Hz: $audio.referencePitch)
         }
     }
 
