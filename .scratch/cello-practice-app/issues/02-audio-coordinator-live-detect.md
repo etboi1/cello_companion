@@ -6,10 +6,14 @@
 
 **Status:** ready-for-agent
 
-- [ ] At launch, only Detect is on (no Drone, Metronome, or Recording)
-- [ ] Detect shows the live Pitch (with octave), Hz, and cents from the microphone, using the current Reference pitch
-- [ ] The microphone is on only while the Detect view is visible; leaving the view or tab stops listening
-- [ ] Microphone permission is requested, and a denied permission is handled gracefully on the Detect screen
-- [ ] Coordinator tests (fake audio) cover: launch → only Detect on; Detect stops when its view disappears
-- [ ] The loading screen shows only while the app is actually starting up
+- [x] At launch, only Detect is on (no Drone, Metronome, or Recording)
+- [x] Detect shows the live Pitch (with octave), Hz, and cents from the microphone, using the current Reference pitch
+- [x] The microphone is on only while the Detect view is visible; leaving the view or tab stops listening
+- [x] Microphone permission is requested, and a denied permission is handled gracefully on the Detect screen
+- [x] Coordinator tests (fake audio) cover: launch → only Detect on; Detect stops when its view disappears
+- [x] The loading screen shows only while the app is actually starting up
 - [ ] Detection accuracy verified by hand on a device across the cello's range
+
+## Comments
+
+- Implemented. Verified in the Simulator: a 220 Hz test tone played through the Mac's speakers read as A3, 220.1 Hz, +1¢, in tune, with the trace moving. Still to do by hand: accuracy with a real cello on a device across C2–C7. Watch for the first moment of each bowed note, where the detector briefly gave wrong frequencies (e.g. 331 or 372 Hz) on the test tone before settling.

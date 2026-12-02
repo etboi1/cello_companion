@@ -1,8 +1,8 @@
 import SwiftUI
 
-// UI only. Pitch detection and the audio rules live in the audio coordinator
-// (not built yet), so the reading below is a sample and `blockedBy` is passed
-// in by the caller (empty until the coordinator exists).
+// Listens through the audio coordinator while on screen. `blockedBy` is passed
+// in by the caller; it's empty until the drone and metronome exist (tickets
+// 03, 05) and the blocked popup is wired to the coordinator (ticket 07).
 
 /// What's playing that stops Detect from listening.
 enum DetectBlocker: String, CaseIterable {
@@ -19,20 +19,29 @@ struct DetectView: View {
     /// Remembered between launches (device-local setting, per the docs).
     @AppStorage("referenceA4Hz") private var referenceA4Hz = ReferencePitch.default
     @Environment(\.isWideLayout) private var isWide
+    @Environment(AudioCoordinator.self) private var audio
 
     @State private var remainingBlockers: [DetectBlocker] = []
     @State private var showingBlockedPopup = false
     @State private var showingReferencePicker = false
 
-    // Sample reading until the pitch detector exists: A4, +2 cents at the
-    // current reference pitch.
+    /// Recent cents offsets for the trace, newest last. Cleared when the
+    /// nearest pitch changes.
+    @State private var centsTrace: [CGFloat] = []
+    private static let traceLength = 40
+
     private var reading: TuningReading? {
-        let a4 = Pitch(.a, octave: 4).frequency(reference: referenceA4Hz)
-        return TuningReading(frequency: a4 * pow(2, 2.0 / 1200), reference: referenceA4Hz)
+        audio.detectedFrequency.flatMap { TuningReading(frequency: $0, reference: referenceA4Hz) }
     }
-    private let samplePitchTrace: [CGFloat] = [
-        -26, -20, -14, -11, -7, -5, -2, 1, 3, 2, 4, 2
-    ]
+
+    /// What to say under the pitch when there's no reading to show.
+    private var statusText: String {
+        switch audio.detectStatus {
+        case .listening, .off: "Play to tune"
+        case .microphoneDenied: "Microphone access is off"
+        case .unavailable: "Microphone unavailable"
+        }
+    }
 
     private var isListening: Bool { remainingBlockers.isEmpty }
     private var isInTune: Bool { reading?.isInTune ?? false }
@@ -44,6 +53,12 @@ struct DetectView: View {
 
     private var detectedFrequency: Double { reading?.frequency ?? 0 }
 
+    private func recordTrace(_ reading: TuningReading?) {
+        guard let reading else { return }
+        centsTrace.append(CGFloat(reading.cents))
+        if centsTrace.count > Self.traceLength { centsTrace.removeFirst() }
+    }
+
     /// Height of everything except the graph, used to let the graph fill the
     /// rest of the screen.
     private var nonGraphHeight: CGFloat { isWide ? 400 : 280 }
@@ -53,6 +68,13 @@ struct DetectView: View {
             content(graphHeight: (size.height - nonGraphHeight).clamped(to: 180...(isWide ? 620 : 420)))
         }
         .animation(.default, value: isListening)
+        .task { await audio.detectViewAppeared() }
+        .onDisappear {
+            audio.detectViewDisappeared()
+            centsTrace = []
+        }
+        .onChange(of: reading?.pitch) { centsTrace = [] }
+        .onChange(of: audio.detectedFrequency) { recordTrace(reading) }
         .onAppear {
             // A stored value from an older build could be out of range.
             referenceA4Hz = ReferencePitch.clamped(referenceA4Hz)
@@ -84,17 +106,37 @@ struct DetectView: View {
                     .contentTransition(.interpolate)
                     .accessibilityLabel(isListening ? reading?.pitch.spokenName ?? "No pitch" : "No pitch")
 
-                Text(isListening ? "\(detectedFrequency.formatted(.number.precision(.fractionLength(1)))) Hz" : "Not listening")
-                    .font((isWide ? Font.title : .title3).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel(isListening ? "Detected frequency \(detectedFrequency.formatted(.number.precision(.fractionLength(1)))) hertz" : "Not listening")
+                Group {
+                    if !isListening {
+                        Text("Not listening")
+                    } else if reading != nil {
+                        Text("\(detectedFrequency.formatted(.number.precision(.fractionLength(1)))) Hz")
+                            .accessibilityLabel("Detected frequency \(detectedFrequency.formatted(.number.precision(.fractionLength(1)))) hertz")
+                    } else {
+                        Text(statusText)
+                    }
+                }
+                .font((isWide ? Font.title : .title3).monospacedDigit())
+                .foregroundStyle(.secondary)
+
+                #if os(iOS)
+                if audio.detectStatus == .microphoneDenied {
+                    Button("Allow in Settings") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            UIApplication.shared.open(url)
+                        }
+                    }
+                    .font(.subheadline)
+                    .padding(.top, 4)
+                }
+                #endif
             }
             .frame(maxWidth: .infinity)
 
             ZStack {
                 PitchGraph(
                     targetFrequency: "\(targetFrequency.formatted(.number.precision(.fractionLength(0...1)))) Hz",
-                    sampleCents: isListening ? samplePitchTrace : [],
+                    centsTrace: isListening ? centsTrace : [],
                     traceColor: isInTune ? .green : .accentColor,
                     isWide: isWide
                 )
@@ -116,7 +158,7 @@ struct DetectView: View {
             }
             .frame(height: graphHeight)
 
-            if isListening {
+            if isListening, reading != nil {
                 HStack(spacing: 8) {
                     Circle()
                         .fill(isInTune ? Color.green : Color.orange)
@@ -237,7 +279,7 @@ private struct ReferencePitchPicker: View {
 
 private struct PitchGraph: View {
     let targetFrequency: String
-    let sampleCents: [CGFloat]
+    let centsTrace: [CGFloat]
     var traceColor: Color = .accentColor
     var isWide = false
 
@@ -301,9 +343,9 @@ private struct PitchGraph: View {
                     )
                 }
 
-                let points = sampleCents.enumerated().map { index, cents in
+                let points = centsTrace.enumerated().map { index, cents in
                     CGPoint(
-                        x: size.width * CGFloat(index) / CGFloat(max(sampleCents.count - 1, 1)),
+                        x: size.width * CGFloat(index) / CGFloat(max(centsTrace.count - 1, 1)),
                         y: yPosition(cents: cents, height: size.height)
                     )
                 }
@@ -365,8 +407,10 @@ private struct ScaleLabel: Identifiable {
 
 #Preview("Listening") {
     DetectView()
+        .environment(AudioCoordinator.forPreview())
 }
 
 #Preview("Blocked by drone and metronome") {
     DetectView(blockedBy: [.drone, .metronome])
+        .environment(AudioCoordinator.forPreview())
 }

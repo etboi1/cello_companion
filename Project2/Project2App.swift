@@ -10,6 +10,7 @@ import SwiftUI
 @main
 struct Project2App: App {
     @State private var accounts: AccountService
+    @State private var audio = AudioCoordinator(pitchInput: MicrophonePitchInput())
 
     init() {
         FirebaseSetup.configure()
@@ -21,6 +22,7 @@ struct Project2App: App {
             RootView()
                 .environmentObject(Router())
                 .environment(accounts)
+                .environment(audio)
         }
     }
 }
