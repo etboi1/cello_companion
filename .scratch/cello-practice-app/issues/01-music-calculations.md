@@ -6,11 +6,11 @@
 
 **Status:** ready-for-agent
 
-- [ ] A unit test target (Swift Testing) exists and runs from Xcode
-- [ ] Frequency + Reference pitch → nearest Pitch + cents offset, correct at 440, 415, and 445 Hz
-- [ ] Pitch + Reference pitch → frequency, round-tripping with the above
-- [ ] Pitch classes are always named with sharps (C#, never Db), and Pitches include the octave (e.g. "C2")
-- [ ] Range rules: Detect C2–C7, organ Drone timbre C2–C7, cello Drone timbre C2–B5
-- [ ] "In tune" is within ±5 cents (boundary tested); the needle range is clamped to ±50 cents
-- [ ] Reference pitch range is 415–445 Hz, defaulting to 440
-- [ ] The Detect reference picker and the Drone octave stepper use these rules (the stepper is limited by the selected Drone timbre's range)
+- [x] A unit test target (Swift Testing) exists and runs from Xcode
+- [x] Frequency + Reference pitch → nearest Pitch + cents offset, correct at 440, 415, and 445 Hz
+- [x] Pitch + Reference pitch → frequency, round-tripping with the above
+- [x] Pitch classes are always named with sharps (C#, never Db), and Pitches include the octave (e.g. "C2")
+- [x] Range rules: Detect C2–C7, organ Drone timbre C2–C7, cello Drone timbre C2–B5
+- [x] "In tune" is within ±5 cents (boundary tested); the needle range is clamped to ±50 cents
+- [x] Reference pitch range is 415–445 Hz, defaulting to 440
+- [x] The Detect reference picker and the Drone octave stepper use these rules (the stepper is limited by the selected Drone timbre's range)

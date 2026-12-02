@@ -17,36 +17,32 @@ struct DetectView: View {
     var onGoToDrone: () -> Void = {}
 
     /// Remembered between launches (device-local setting, per the docs).
-    @AppStorage("referenceA4Hz") private var referenceA4Hz = Self.defaultReference
+    @AppStorage("referenceA4Hz") private var referenceA4Hz = ReferencePitch.default
     @Environment(\.isWideLayout) private var isWide
 
     @State private var remainingBlockers: [DetectBlocker] = []
     @State private var showingBlockedPopup = false
     @State private var showingReferencePicker = false
 
-    static let defaultReference = 440.0
-    static let referenceRange = 415.0...445.0
-    private static let inTuneCents = 5.0
-
-    // Sample reading until the pitch detector exists: A4, +2 cents.
-    private let samplePitch = "A4"
-    private let samplePitchSpokenName = "A four"
-    private let sampleSemitonesFromA4 = 0.0
-    private let sampleCents = 2.0
+    // Sample reading until the pitch detector exists: A4, +2 cents at the
+    // current reference pitch.
+    private var reading: TuningReading? {
+        let a4 = Pitch(.a, octave: 4).frequency(reference: referenceA4Hz)
+        return TuningReading(frequency: a4 * pow(2, 2.0 / 1200), reference: referenceA4Hz)
+    }
     private let samplePitchTrace: [CGFloat] = [
         -26, -20, -14, -11, -7, -5, -2, 1, 3, 2, 4, 2
     ]
 
     private var isListening: Bool { remainingBlockers.isEmpty }
-    private var isInTune: Bool { abs(sampleCents) <= Self.inTuneCents }
+    private var isInTune: Bool { reading?.isInTune ?? false }
+    private var cents: Double { reading?.cents ?? 0 }
 
     private var targetFrequency: Double {
-        referenceA4Hz * pow(2, sampleSemitonesFromA4 / 12)
+        reading.map { $0.pitch.frequency(reference: referenceA4Hz) } ?? referenceA4Hz
     }
 
-    private var detectedFrequency: Double {
-        targetFrequency * pow(2, sampleCents / 1200)
-    }
+    private var detectedFrequency: Double { reading?.frequency ?? 0 }
 
     /// Height of everything except the graph, used to let the graph fill the
     /// rest of the screen.
@@ -79,11 +75,11 @@ struct DetectView: View {
             referencePitchButton
 
             VStack(spacing: 4) {
-                Text(isListening ? samplePitch : "–")
+                Text(isListening ? reading?.pitch.name ?? "–" : "–")
                     .font(.system(size: isWide ? 120 : 64, weight: .semibold, design: .rounded))
                     .foregroundStyle(isListening && isInTune ? Color.green : Color.primary)
                     .contentTransition(.interpolate)
-                    .accessibilityLabel(isListening ? samplePitchSpokenName : "No pitch")
+                    .accessibilityLabel(isListening ? reading?.pitch.spokenName ?? "No pitch" : "No pitch")
 
                 Text(isListening ? "\(detectedFrequency.formatted(.number.precision(.fractionLength(1)))) Hz" : "Not listening")
                     .font((isWide ? Font.title : .title3).monospacedDigit())
@@ -123,10 +119,10 @@ struct DetectView: View {
                         .fill(isInTune ? Color.green : Color.orange)
                         .frame(width: 9, height: 9)
 
-                    Text(isInTune ? "In tune" : (sampleCents > 0 ? "Sharp" : "Flat"))
+                    Text(isInTune ? "In tune" : (cents > 0 ? "Sharp" : "Flat"))
                     Text("·")
                         .foregroundStyle(.secondary)
-                    Text("\(sampleCents >= 0 ? "+" : "−")\(Int(abs(sampleCents).rounded()))¢")
+                    Text("\(cents >= 0 ? "+" : "−")\(Int(abs(cents).rounded()))¢")
                         .monospacedDigit()
                 }
                 .font(isWide ? .title2.weight(.semibold) : .headline)
@@ -171,7 +167,7 @@ private struct ReferencePitchPicker: View {
     @Binding var referenceA4Hz: Double
     @Environment(\.dismiss) private var dismiss
 
-    private var range: ClosedRange<Double> { DetectView.referenceRange }
+    private var range: ClosedRange<Double> { ReferencePitch.range }
 
     var body: some View {
         NavigationStack {
@@ -200,9 +196,9 @@ private struct ReferencePitchPicker: View {
                 }
 
                 Button("Reset to 440 Hz") {
-                    withAnimation { referenceA4Hz = DetectView.defaultReference }
+                    withAnimation { referenceA4Hz = ReferencePitch.default }
                 }
-                .disabled(referenceA4Hz == DetectView.defaultReference)
+                .disabled(referenceA4Hz == ReferencePitch.default)
 
                 Spacer()
             }
@@ -223,7 +219,7 @@ private struct ReferencePitchPicker: View {
     private func stepButton(_ symbol: String, change: Double) -> some View {
         Button {
             withAnimation {
-                referenceA4Hz = min(max(referenceA4Hz + change, range.lowerBound), range.upperBound)
+                referenceA4Hz = ReferencePitch.clamped(referenceA4Hz + change)
             }
         } label: {
             Image(systemName: symbol)

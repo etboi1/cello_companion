@@ -6,7 +6,7 @@ import SwiftUI
 struct DroneView: View {
     /// Remembered between launches (device-local setting, per the docs).
     @AppStorage("droneTimbre") private var timbre: DroneTimbre = .cello
-    @State private var pitchClass: DronePitchClass = .c
+    @State private var pitchClass: PitchClass = .c
     @State private var octave = 2
     @State private var isPlaying = false
     @Environment(\.isWideLayout) private var isWide
@@ -29,7 +29,7 @@ struct DroneView: View {
     }
 
     private var allowedOctaves: ClosedRange<Int> {
-        timbre.octaves(for: pitchClass)
+        timbre.range.octaves(for: pitchClass)
     }
 
     var body: some View {
@@ -49,12 +49,12 @@ struct DroneView: View {
                     .controlSize(isWide ? .large : .regular)
 
                     LazyVGrid(columns: columns, spacing: spacing) {
-                        ForEach(DronePitchClass.allCases) { option in
+                        ForEach(PitchClass.droneGridOrder) { option in
                             pitchButton(for: option, height: rowHeight)
                         }
                     }
 
-                    Text(timbre.rangeDescription)
+                    Text("\(timbre.label) drone range: \(timbre.range.description)")
                         .font(isWide ? .callout : .caption)
                         .foregroundStyle(.secondary)
                 }
@@ -85,14 +85,14 @@ struct DroneView: View {
             VStack(spacing: 2) {
                 Image(systemName: isPlaying ? "stop.fill" : "play.fill")
                     .font(isWide ? .title : .title3)
-                Text(isPlaying ? "Stop" : "Play \(pitchClass.rawValue)\(octave)")
+                Text(isPlaying ? "Stop" : "Play \(Pitch(pitchClass, octave: octave).name)")
                     .font((isWide ? Font.headline : .caption.weight(.semibold)).monospacedDigit())
             }
             .frame(width: isWide ? 150 : 96, height: isWide ? 88 : 64)
         }
         .buttonStyle(.borderedProminent)
         .buttonBorderShape(.roundedRectangle(radius: 14))
-        .accessibilityLabel(isPlaying ? "Stop drone" : "Play drone \(pitchClass.accessibilityName) \(octave)")
+        .accessibilityLabel(isPlaying ? "Stop drone" : "Play drone \(pitchClass.spokenName) \(octave)")
     }
 
     private var octaveSelector: some View {
@@ -132,15 +132,15 @@ struct DroneView: View {
         octave = min(max(octave, allowedOctaves.lowerBound), allowedOctaves.upperBound)
     }
 
-    private func pitchButton(for option: DronePitchClass, height: CGFloat) -> some View {
+    private func pitchButton(for option: PitchClass, height: CGFloat) -> some View {
         let isSelected = pitchClass == option
-        let isInRange = timbre.octaves(for: option).contains(octave)
+        let isInRange = timbre.range.octaves(for: option).contains(octave)
 
         return Button {
             pitchClass = option
             clampOctave()
         } label: {
-            Text(option.rawValue)
+            Text(option.name)
                 .font(.system(size: (height * 0.36).clamped(to: 20...46), weight: isSelected ? .semibold : .regular))
                 .frame(maxWidth: .infinity)
                 .frame(height: height)
@@ -153,7 +153,7 @@ struct DroneView: View {
         .buttonStyle(.plain)
         .disabled(!isInRange)
         .opacity(isInRange ? 1 : 0.4)
-        .accessibilityLabel("\(option.accessibilityName) pitch")
+        .accessibilityLabel("\(option.spokenName) pitch")
         .accessibilityValue(isSelected ? "Selected" : "")
     }
 
@@ -170,74 +170,11 @@ struct DroneView: View {
     }
 }
 
-private enum DroneTimbre: String, CaseIterable, Identifiable {
-    case cello
-    case organ
-
-    var id: Self { self }
-
-    var label: String {
-        switch self {
-        case .cello: "Cello"
-        case .organ: "Organ"
-        }
-    }
-
-    /// Organ covers C2–C7 (octaves 2–6 for every pitch class, plus C7).
-    /// Cello covers C2–B5 (octaves 2–5 for every pitch class), the range the
-    /// recorded cello samples support.
-    private var highestFullOctave: Int {
-        switch self {
-        case .organ: 6
-        case .cello: 5
-        }
-    }
-
-    /// Whether the C above the highest full octave is included.
-    private var includesTopC: Bool { self == .organ }
-
-    var rangeDescription: String {
-        let top = includesTopC ? "C\(highestFullOctave + 1)" : "B\(highestFullOctave)"
-        return "\(label) drone range: C2–\(top)"
-    }
-
-    func octaves(for pitchClass: DronePitchClass) -> ClosedRange<Int> {
-        2...(pitchClass == .c && includesTopC ? highestFullOctave + 1 : highestFullOctave)
-    }
-}
-
-private enum DronePitchClass: String, CaseIterable, Identifiable {
-    case a = "A"
-    case aSharp = "A#"
-    case b = "B"
-    case c = "C"
-    case cSharp = "C#"
-    case d = "D"
-    case dSharp = "D#"
-    case e = "E"
-    case f = "F"
-    case fSharp = "F#"
-    case g = "G"
-    case gSharp = "G#"
-
-    var id: Self { self }
-
-    var accessibilityName: String {
-        switch self {
-        case .a: "A"
-        case .aSharp: "A sharp"
-        case .b: "B"
-        case .c: "C"
-        case .cSharp: "C sharp"
-        case .d: "D"
-        case .dSharp: "D sharp"
-        case .e: "E"
-        case .f: "F"
-        case .fSharp: "F sharp"
-        case .g: "G"
-        case .gSharp: "G sharp"
-        }
-    }
+extension PitchClass {
+    /// The Drone grid lists pitch classes starting from A.
+    static let droneGridOrder: [PitchClass] = [
+        .a, .aSharp, .b, .c, .cSharp, .d, .dSharp, .e, .f, .fSharp, .g, .gSharp
+    ]
 }
 
 #Preview {
