@@ -33,15 +33,24 @@ enum Theme {
 
 extension View {
     /// A screen's shared look: its title centred in New York above the
-    /// cream (or ebony) background.
-    func themedScreen(title: String) -> some View {
-        self
+    /// cream (or ebony) background, with the account menu and Settings
+    /// button (sheets and the login page leave out what they don't need).
+    @ViewBuilder
+    func themedScreen(title: String, showsAppControls: Bool = true, showsAccountMenu: Bool = true) -> some View {
+        let styled = self
             .navigationTitle(title)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .background(Theme.background.ignoresSafeArea())
             .foregroundStyle(Theme.primaryText)
+            // Sheets don't inherit the app's tint, so every screen sets it.
+            .tint(Theme.accent)
+        if showsAppControls {
+            styled.modifier(AppControls(showsAccountMenu: showsAccountMenu))
+        } else {
+            styled
+        }
     }
 
     /// A rounded card on the surface colour with a hairline border.

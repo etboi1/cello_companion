@@ -81,6 +81,24 @@ final class AccountService {
         refresh()
     }
 
+    /// Deletes the account and everything in it, all or nothing as far as
+    /// possible:
+    ///
+    /// 1. Confirms the password (Firebase requires a recent login to delete an
+    ///    account); a wrong one stops here, with nothing deleted.
+    /// 2. `deletingUserData` deletes the Practice Notes and Recordings.
+    /// 3. Deletes the profile, then the account itself, and logs out.
+    func deleteAccount(password: String, deletingUserData: () async throws -> Void) async throws {
+        guard let user = auth.currentUser, let email = user.email else { return }
+        let credential = EmailAuthProvider.credential(withEmail: email, password: password)
+        try await mappingAuthErrors { try await user.reauthenticate(with: credential) }
+
+        try await deletingUserData()
+        try await users.document(user.uid).delete()
+        try await mappingAuthErrors { try await user.delete() }
+        refresh()
+    }
+
     /// The logged-in user's saved profile, or nil when logged out.
     func loadProfile() async throws -> UserProfile? {
         guard let uid = auth.currentUser?.uid else { return nil }

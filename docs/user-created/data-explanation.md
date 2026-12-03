@@ -21,7 +21,7 @@ The tone generator, metronome and tuner are stateless apart from a few saved set
 
 ### SETTINGS:
 * Stored with @AppStorage on the device, not in the database. It's kept in the ERD so it's visible.
-* Only `referenceA4Hz` (default 440, range 415–445) and `droneTimbre` (organ or cello) are remembered between launches
+* Only `referenceA4Hz` (default 440, range 415–445), `droneTimbre` (organ or cello), and `appearance` (Match Phone, Light, or Dark) are remembered between launches
 * The metronome is not remembered; it resets to 4/4 at 100 BPM with no subdivision every launch
 
 ### Security

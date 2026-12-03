@@ -88,6 +88,9 @@ The Tuner and Metronome work without an account and offline. The journal require
 51. As a cellist, I want a Log Out option in an account menu at the top left of Practice Notes, so that I can sign out on a shared device.
 52. As a cellist, after logging out I want to land on the login screen inside the Notes tab, so that the Tuner and Metronome are unaffected.
 53. As a cellist, I want only myself to be able to read or change my Practice Notes and Recordings, so that my journal is private.
+53a. As a cellist, I want an account icon at the top left of every screen, offering Log In when I'm logged out (returning me to the screen I was on afterwards) and Log Out or Delete Account when I'm logged in, so that my account is always one tap away.
+53b. As a cellist, I want to delete my account, after a warning and confirming my password, so that my account, Practice Notes, and Recordings are removed for good.
+53c. As a cellist, I want a Settings button at the top right of every screen where I can choose Light, Dark, or Match Phone appearance and set the reference pitch, so that the app looks and tunes the way I like.
 
 ### Practice Notes
 
@@ -152,7 +155,8 @@ The Tuner and Metronome work without an account and offline. The journal require
 - **Practice Note**: id, userId (owner), title (optional; the list falls back to the time of day), body, createdAt (groups the list by day), updatedAt.
 - **Recording**: id, userId (owner), practiceNoteId (required; every Recording belongs to exactly one Practice Note), title (optional; auto-assigned "Recording N"), fileName (the audio object in Storage), durationSeconds, createdAt.
 - Audio files are stored as `.m4a` under a per-user path in Storage, keyed by Recording id.
-- **Settings** (device-local only, never in Firebase; stored with `@AppStorage`): referenceA4Hz (default 440, range 415–445) and droneTimbre (organ or cello). Metronome state is deliberately not saved.
+- **Settings** (device-local only, never in Firebase; stored with `@AppStorage`/UserDefaults): referenceA4Hz (default 440, range 415–445), droneTimbre (organ or cello), and appearance (Match Phone by default, or Light/Dark once chosen). Metronome state is deliberately not saved.
+- **Deleting an account**: confirm the password (Firebase requires a recent login), then delete every Recording (audio, then document), every Practice Note, and the User document, then the Auth user. A wrong password stops before anything is deleted; it needs a connection.
 - Firestore is not relational; foreign keys are document fields. Ownership is enforced by Firestore and Storage security rules: a user can read and write only documents and files whose userId is their own uid.
 
 ### CRUD flows
@@ -206,7 +210,6 @@ The Tuner and Metronome work without an account and offline. The journal require
 ## Out of Scope
 
 - Cutting sections out of the middle of a Recording (stretch goal; core editing is Trim only).
-- Account deletion (stretch goal; only required for App Store submission).
 - Third-party login (Apple, Google, etc.).
 - Recordings that don't belong to a Practice Note.
 - Syncing settings across devices; remembering metronome settings between launches.

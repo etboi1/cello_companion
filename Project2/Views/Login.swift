@@ -6,6 +6,9 @@ struct LoginView: View {
     enum Mode { case logIn, signUp, forgotPassword }
 
     @Environment(AccountService.self) private var accounts
+    /// Called after logging in or signing up (e.g. to return to the screen
+    /// the login page was opened from).
+    var onLoggedIn: () -> Void = {}
 
     @State private var mode: Mode = .logIn
     @State private var email = ""
@@ -126,7 +129,7 @@ struct LoginView: View {
             .padding(isWide ? 32 : 0)
         }
         .scrollDismissesKeyboard(.interactively)
-        .themedScreen(title: "Notes")
+        .themedScreen(title: "", showsAccountMenu: false)
     }
 
     private var heading: String {
@@ -182,8 +185,10 @@ struct LoginView: View {
                 switch mode {
                 case .logIn:
                     try await accounts.logIn(email: email, password: password)
+                    onLoggedIn()
                 case .signUp:
                     try await accounts.signUp(email: email, password: password, displayName: displayName)
+                    onLoggedIn()
                 case .forgotPassword:
                     try await accounts.sendPasswordReset(email: email)
                     withAnimation { resetEmailSent = true }

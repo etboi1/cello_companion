@@ -61,7 +61,7 @@ struct TrimSheet: View {
                 Spacer()
             }
             .padding(20)
-            .themedScreen(title: "Trim \(title)")
+            .themedScreen(title: "Trim \(title)", showsAppControls: false)
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif

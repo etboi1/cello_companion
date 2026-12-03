@@ -31,4 +31,15 @@ final class Router: ObservableObject {
     func push(_ destination: AppDestination) { path.append(destination) }
     func pop() { _ = path.popLast() }
     func popToRoot() { path.removeAll() }
+
+    /// Opens the login page on top of whatever screen is showing.
+    func showLogin() {
+        guard path.last != .login else { return }
+        path.append(.login)
+    }
+
+    /// After logging in: back to the screen the login page was opened from.
+    func finishLogin() {
+        if path.last == .login { path.removeLast() }
+    }
 }

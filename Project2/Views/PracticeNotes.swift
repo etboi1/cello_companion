@@ -22,7 +22,6 @@ private struct PracticeNotesList: View {
     @Environment(PracticeJournal.self) private var journal: PracticeJournal?
     let account: Account
 
-    @State private var logOutError: String?
     @State private var width: CGFloat = 0
     @Environment(\.isWideLayout) private var isWide
 
@@ -83,16 +82,10 @@ private struct PracticeNotesList: View {
             .padding(isWide ? 32 : 20)
         }
         .themedScreen(title: "Practice Notes")
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                accountMenu
-            }
-        }
         .errorAlert("Couldn't Update Practice Note", message: Binding(
             get: { journal?.writeFailure },
             set: { if $0 == nil { journal?.dismissWriteFailure() } }
         ))
-        .errorAlert("Couldn't log out", message: $logOutError)
     }
 
     private func row(for practiceNote: PracticeNote) -> some View {
@@ -123,28 +116,6 @@ private struct PracticeNotesList: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("New Practice Note")
-    }
-
-    private var accountMenu: some View {
-        Menu {
-            Section {
-                Button("Log Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive, action: logOut)
-            } header: {
-                Text(account.displayName.isEmpty ? account.email : "\(account.displayName)\n\(account.email)")
-            }
-        } label: {
-            Image(systemName: "person.crop.circle")
-        }
-        .accessibilityLabel("Account")
-    }
-
-    private func logOut() {
-        do {
-            try accounts.logOut()
-            router.popToRoot()
-        } catch {
-            logOutError = error.localizedDescription
-        }
     }
 }
 

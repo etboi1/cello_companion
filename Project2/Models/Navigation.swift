@@ -13,4 +13,7 @@ enum AppDestination: Hashable {
     case practiceNote(PracticeNote)
     /// The full-screen recorder, saving to this Practice Note.
     case recorder(PracticeNote)
+    /// The login page, opened from the account menu on top of the current
+    /// screen; logging in returns to it.
+    case login
 }

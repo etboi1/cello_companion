@@ -208,46 +208,14 @@ private struct ReferencePitchPicker: View {
     @Binding var referenceA4Hz: Double
     @Environment(\.dismiss) private var dismiss
 
-    private var range: ClosedRange<Double> { ReferencePitch.range }
-
     var body: some View {
         NavigationStack {
             VStack(spacing: 24) {
-                Text("\(referenceA4Hz.formatted(.number.precision(.fractionLength(0)))) Hz")
-                    .font(Theme.display(size: 48).monospacedDigit())
-                    .contentTransition(.numericText(value: referenceA4Hz))
-                    .accessibilityLabel("A4 equals \(Int(referenceA4Hz)) hertz")
-
-                HStack(spacing: 12) {
-                    stepButton("minus", change: -1)
-                        .disabled(referenceA4Hz <= range.lowerBound)
-                        .accessibilityLabel("Lower reference pitch")
-
-                    Slider(value: $referenceA4Hz, in: range, step: 1) {
-                        Text("Reference pitch")
-                    } minimumValueLabel: {
-                        Text(range.lowerBound.formatted(.number.precision(.fractionLength(0)))).font(.caption).monospacedDigit()
-                    } maximumValueLabel: {
-                        Text(range.upperBound.formatted(.number.precision(.fractionLength(0)))).font(.caption).monospacedDigit()
-                    }
-
-                    stepButton("plus", change: 1)
-                        .disabled(referenceA4Hz >= range.upperBound)
-                        .accessibilityLabel("Raise reference pitch")
-                }
-
-                Button("Reset to 440 Hz") {
-                    withAnimation { referenceA4Hz = ReferencePitch.default }
-                }
-                .disabled(referenceA4Hz == ReferencePitch.default)
-
+                ReferencePitchControls(referenceA4Hz: $referenceA4Hz)
                 Spacer()
             }
             .padding(24)
-            .themedScreen(title: "Reference Pitch (A4)")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
+            .themedScreen(title: "Reference Pitch (A4)", showsAppControls: false)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
@@ -255,21 +223,6 @@ private struct ReferencePitchPicker: View {
             }
         }
         .presentationDetents([.height(300)])
-    }
-
-    private func stepButton(_ symbol: String, change: Double) -> some View {
-        Button {
-            withAnimation {
-                referenceA4Hz = ReferencePitch.clamped(referenceA4Hz + change)
-            }
-        } label: {
-            Image(systemName: symbol)
-                .font(.headline)
-                .frame(width: 44, height: 44)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10))
-        }
-        .buttonStyle(.plain)
-        .buttonRepeatBehavior(.enabled)
     }
 }
 

@@ -18,12 +18,14 @@ final class PracticeJournal {
         case cannotSaveRecording
         case cannotTrimRecording
         case cannotDeleteRecordings
+        case cannotDeleteAccount
 
         var errorDescription: String? {
             switch self {
             case .cannotSaveRecording: "Saving needs an internet connection."
             case .cannotTrimRecording: "Trimming needs an internet connection."
             case .cannotDeleteRecordings: "Deleting a Practice Note with recordings needs an internet connection."
+            case .cannotDeleteAccount: "Deleting your account needs an internet connection."
             }
         }
     }
@@ -185,6 +187,28 @@ final class PracticeJournal {
             Field.createdAt.rawValue: Timestamp(date: practiceNote.createdAt),
             Field.updatedAt.rawValue: Timestamp(date: Date()),
         ]
+    }
+
+    /// Deletes all of this user's Recordings (audio, then documents) and
+    /// Practice Notes, as the server has them. Used when deleting the
+    /// account; needs a connection, because the audio must be deleted too.
+    func deleteEverything() async throws {
+        guard connectivity.isOnline else { throw OfflineError.cannotDeleteAccount }
+        let allRecordings = try await recordingsCollection
+            .whereField(Field.userID.rawValue, isEqualTo: userID)
+            .getDocuments(source: .server)
+            .documents.compactMap(Self.recording(from:))
+        for recording in allRecordings {
+            try await delete(recording)
+        }
+        let allPracticeNotes = try await collection
+            .whereField(Field.userID.rawValue, isEqualTo: userID)
+            .getDocuments(source: .server)
+            .documents
+        for document in allPracticeNotes {
+            try await document.reference.delete()
+        }
+        savedContent.removeAll()
     }
 
     // MARK: Recordings

@@ -6,6 +6,10 @@ struct RootView: View {
     @Environment(AudioCoordinator.self) private var audio
     @Environment(\.scenePhase) private var scenePhase
     @State private var isWideLayout = false
+    @AppStorage(AppearanceSetting.storageKey) private var appearance: AppearanceSetting = .matchPhone
+    /// Debug builds: `-launchScreen settings` or `-launchScreen login`, used
+    /// to screenshot those screens.
+    @State private var showingLaunchSettings = false
     /// The logged-in user's Practice Journal; nil when logged out.
     @State private var journal: PracticeJournal?
 
@@ -48,6 +52,7 @@ struct RootView: View {
                         PracticeNoteEditor(practiceNote: practiceNote)
                             .safeAreaInset(edge: .bottom, spacing: 0) { NowPlayingBar() }
                     case .recorder(let practiceNote): Recorder(practiceNote: practiceNote)
+                    case .login: LoginView(onLoggedIn: router.finishLogin)
                     default: EmptyView()   // see comment below
                     }
                 }
@@ -57,6 +62,17 @@ struct RootView: View {
         .onGeometryChange(for: Bool.self) { $0.size.isWideLayout } action: { isWideLayout = $0 }
         .environment(\.isWideLayout, isWideLayout)
         .tint(Theme.accent)
+        .preferredColorScheme(appearance.colorScheme)
+        #if DEBUG
+        .sheet(isPresented: $showingLaunchSettings) { SettingsSheet() }
+        .onAppear {
+            switch UserDefaults.standard.string(forKey: "launchScreen") {
+            case "settings": showingLaunchSettings = true
+            case "login": router.showLogin()
+            default: break
+            }
+        }
+        #endif
         .environment(journal)
         .onChange(of: scenePhase) { _, phase in
             // Only background/active: a permission prompt makes the app
