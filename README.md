@@ -21,6 +21,8 @@ Requirements: a Mac with Xcode 27 or later.
 3. Select the **Project2** target → **Signing & Capabilities**, and choose your own **Team**.
 4. Pick an iPhone Simulator (or a connected device) and press **Run** (⌘R).
 
+   On a Mac (**My Mac**), Xcode needs your Apple account signed in (Xcode → Settings → Accounts): the Mac app uses a keychain access group to keep you logged in, so Xcode creates a development signing profile for it the first time.
+
 Without the config file, the app still runs but connects to the local Firebase emulators instead of the live backend. Start them first (`npm run emulators`, see [Tests](#tests)); otherwise logging in fails with a message saying the emulators aren't running. The Tuner and Metronome work either way.
 
 ## Configuration
