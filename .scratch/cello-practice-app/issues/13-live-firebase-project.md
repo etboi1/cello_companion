@@ -17,7 +17,7 @@
 7. In Terminal, from the repo root:
    ```sh
    npx firebase login
-   npx firebase use --add      # pick the new project, alias: live
+   npx firebase use YOUR_PROJECT_ID --alias live
    npm run deploy:rules
    ```
    If earlier tickets added Firestore indexes (`firestore.indexes.json`), deploy them too (`npx firebase deploy --project live --only firestore`).

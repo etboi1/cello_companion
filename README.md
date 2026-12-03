@@ -12,6 +12,14 @@ An iOS app for cellists: a tuner (Detect and Play Drone), a metronome, and a jou
 
 Cloud Storage needs the **Blaze (pay-as-you-go)** plan on new Firebase projects, so a billing method must be attached. Usage stays within the no-cost allowance.
 
+### Deploy URL
+
+This is a native app, so there's no web page to visit. The live backend it connects to is the Firebase project `cellocompanion`:
+
+<https://firestore.googleapis.com/v1/projects/cellocompanion/databases/(default)/documents/practiceNotes>
+
+Opening that link shows "Missing or insufficient permissions". That's expected: the security rules only let logged-in users read their own data. To use the live backend, run the app with the `GoogleService-Info.plist` provided to graders separately (see [Configuration](#configuration)).
+
 ## Run locally
 
 Requirements: a Mac with Xcode 27 or later.
@@ -40,7 +48,7 @@ In the Firebase console, enable **Authentication → Sign-in method → Email/Pa
 ```sh
 npm install
 npx firebase login
-npx firebase use --add          # pick your Firebase project; name the alias: live
+npx firebase use YOUR_PROJECT_ID --alias live
 npm run deploy:rules
 ```
 
@@ -50,12 +58,13 @@ npm run deploy:rules
 
 Unit tests use Swift Testing. The account tests run against the **Firebase Local Emulator Suite**, which needs Node.js and Java 21 (`brew install node openjdk@21`).
 
+Homebrew doesn't put Java 21 on your PATH, so the first line adds it (put it in `~/.zshrc` to keep it). Leave the emulators running; their UI is at http://127.0.0.1:4000.
+
 ```sh
-# Homebrew doesn't put Java 21 on your PATH; add it (also in ~/.zshrc to keep it).
 export PATH="$(brew --prefix openjdk@21)/bin:$PATH"
 
 npm install
-npm run emulators               # leave running; UI at http://127.0.0.1:4000
+npm run emulators
 ```
 
 Then run the tests in Xcode (⌘U). The test scheme sets `USE_FIREBASE_EMULATOR=1`, so tests never touch the live project. If the emulators aren't running, the account tests are skipped with a message saying so.
