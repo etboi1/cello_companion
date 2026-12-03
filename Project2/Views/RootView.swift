@@ -21,12 +21,17 @@ struct RootView: View {
         return false
     }
 
-    @ViewBuilder private var rootContent: some View {
-        switch router.selectedTab {
-        case .tuner:     Tuner()
-        case .metronome: Metronome()
-        case .practiceNotes: PracticeNotes()
+    /// Always fills the window: a screen with little in it (like an empty
+    /// Practice Notes list) mustn't shrink the window's content on the Mac.
+    private var rootContent: some View {
+        Group {
+            switch router.selectedTab {
+            case .tuner:     Tuner()
+            case .metronome: Metronome()
+            case .practiceNotes: PracticeNotes()
+            }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     var body: some View {
@@ -58,6 +63,8 @@ struct RootView: View {
                     }
                 }
         }
+        // Behind everything, so no bare (white) window ever shows.
+        .background(Theme.background.ignoresSafeArea())
         .animation(.default, value: showsBottomBar)
         .animation(.default, value: audio.isDronePlaying || audio.isMetronomePlaying)
         .onGeometryChange(for: Bool.self) { $0.size.isWideLayout } action: { isWideLayout = $0 }
@@ -68,6 +75,8 @@ struct RootView: View {
         .onAppear { appearance.apply() }
         .onChange(of: appearance) { appearance.apply() }
         #if DEBUG
+        .task { await debugLogInIfRequested() }
+        .task(id: journal?.userID) { await debugSeedIfRequested() }
         .sheet(isPresented: $showingLaunchSettings) { SettingsSheet() }
         .onAppear {
             #if os(macOS)
@@ -118,3 +127,37 @@ struct RootView: View {
         }
     }
 }
+
+#if DEBUG
+extension RootView {
+    /// Debug builds: `-debugAccount "email,password"` logs in to (or creates)
+    /// that account on the emulators, for screenshots of logged-in screens.
+    func debugLogInIfRequested() async {
+        guard let parts = UserDefaults.standard.string(forKey: "debugAccount")?.split(separator: ","),
+              parts.count == 2 else { return }
+        let email = String(parts[0]), password = String(parts[1])
+        guard accounts.currentAccount?.email != email else { return }
+        try? accounts.logOut()
+        do {
+            try await accounts.logIn(email: email, password: password)
+        } catch {
+            try? await accounts.signUp(email: email, password: password, displayName: "Test Cellist")
+        }
+    }
+
+    /// Debug builds: `-debugSeedPracticeNotes <n>` adds sample Practice Notes
+    /// until the logged-in user has at least n.
+    func debugSeedIfRequested() async {
+        let wanted = UserDefaults.standard.integer(forKey: "debugSeedPracticeNotes")
+        guard wanted > 0, let journal else { return }
+        while !journal.hasLoaded { try? await Task.sleep(for: .milliseconds(100)) }
+        let titles = ["Bach Suite No. 1 Prelude", "", "Elgar Concerto, opening", "Scales in thumb position", ""]
+        for index in journal.practiceNotes.count..<wanted {
+            var practiceNote = journal.newPracticeNote()
+            practiceNote.title = titles[index % titles.count]
+            practiceNote.body = "Long tones and slow bows."
+            try? await journal.save(practiceNote)
+        }
+    }
+}
+#endif

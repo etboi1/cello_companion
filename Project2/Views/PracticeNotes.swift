@@ -26,8 +26,13 @@ private struct PracticeNotesList: View {
     @Environment(\.isWideLayout) private var isWide
 
     /// On wide screens the list keeps a readable width instead of stretching.
+    /// On the Mac (whose lists aren't inset like iOS's) it always has margins.
     private var listSideMargin: CGFloat {
-        isWide ? max((width - 760) / 2, 32) : 0
+        #if os(macOS)
+        max((width - 760) / 2, 24)
+        #else
+        isWide ? max((width - 760) / 2, 32) : 16
+        #endif
     }
 
     var body: some View {
@@ -57,8 +62,20 @@ private struct PracticeNotesList: View {
                                     row(for: practiceNote)
                                 }
                                 .buttonStyle(.plain)
+                                #if os(macOS)
+                                // The Mac list isn't inset, so each row is its
+                                // own rounded card.
+                                .padding(.vertical, 6)
+                                .listRowBackground(
+                                    RoundedRectangle(cornerRadius: 10)
+                                        .fill(Theme.surface)
+                                        .padding(.vertical, 3)
+                                )
+                                .listRowSeparator(.hidden)
+                                #else
                                 .listRowBackground(Theme.surface)
                                 .listRowSeparatorTint(Theme.divider)
+                                #endif
                             }
                         } header: {
                             Text(day.startOfDay.formatted(.dateTime.weekday(.wide).month(.abbreviated).day().year()))
@@ -68,11 +85,19 @@ private struct PracticeNotesList: View {
                         }
                     }
                 }
+                #if os(macOS)
+                // contentMargins doesn't inset the Mac's list rows, so pad it.
+                .padding(.horizontal, listSideMargin)
+                #else
+                // Inset like Settings: margins at the sides, rounded groups.
+                .listStyle(.insetGrouped)
                 .contentMargins(.horizontal, listSideMargin, for: .scrollContent)
+                #endif
                 .scrollContentBackground(.hidden)
                 .environment(\.defaultMinListRowHeight, isWide ? 60 : 44)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             HStack {

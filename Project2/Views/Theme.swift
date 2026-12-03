@@ -46,6 +46,11 @@ extension View {
             .foregroundStyle(Theme.primaryText)
             // Sheets don't inherit the app's tint, so every screen sets it.
             .tint(Theme.accent)
+            #if os(macOS)
+            // The Mac's title bar otherwise stays the system's near-white.
+            .toolbarBackground(Theme.background, for: .windowToolbar)
+            .toolbarBackground(.visible, for: .windowToolbar)
+            #endif
         if showsAppControls {
             styled.modifier(AppControls(showsAccountMenu: showsAccountMenu))
         } else {
