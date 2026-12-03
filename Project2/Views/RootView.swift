@@ -6,7 +6,8 @@ struct RootView: View {
     @Environment(AudioCoordinator.self) private var audio
     @Environment(\.scenePhase) private var scenePhase
     @State private var isWideLayout = false
-    @AppStorage(AppearanceSetting.storageKey) private var appearance: AppearanceSetting = .matchPhone
+    @State private var isShortLayout = false
+    @AppStorage(AppearanceSetting.storageKey) private var appearance: AppearanceSetting = .system
     /// Debug builds: `-launchScreen settings` or `-launchScreen login`, used
     /// to screenshot those screens.
     @State private var showingLaunchSettings = false
@@ -60,15 +61,38 @@ struct RootView: View {
         .animation(.default, value: showsBottomBar)
         .animation(.default, value: audio.isDronePlaying || audio.isMetronomePlaying)
         .onGeometryChange(for: Bool.self) { $0.size.isWideLayout } action: { isWideLayout = $0 }
+        .onGeometryChange(for: Bool.self) { $0.size.height < 500 } action: { isShortLayout = $0 }
         .environment(\.isWideLayout, isWideLayout)
+        .environment(\.isShortLayout, isShortLayout)
         .tint(Theme.accent)
-        .preferredColorScheme(appearance.colorScheme)
+        .onAppear { appearance.apply() }
+        .onChange(of: appearance) { appearance.apply() }
         #if DEBUG
         .sheet(isPresented: $showingLaunchSettings) { SettingsSheet() }
         .onAppear {
+            #if os(macOS)
+            DebugWindowSnapshot.scheduleIfRequested()
+            #endif
+            #if os(iOS)
+            if UserDefaults.standard.string(forKey: "launchOrientation") == "landscape",
+               let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
+                scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
+            }
+            #endif
             switch UserDefaults.standard.string(forKey: "launchScreen") {
             case "settings": showingLaunchSettings = true
             case "login": router.showLogin()
+            case "recorder":
+                router.push(.recorder(PracticeNote(id: "debug", userID: "debug", title: "", body: "",
+                                                   createdAt: .now, updatedAt: .now)))
+            case "appearanceSwitch":
+                // Dark with Settings open, then back to the system's setting.
+                showingLaunchSettings = true
+                appearance = .dark
+                Task {
+                    try? await Task.sleep(for: .seconds(3))
+                    appearance = .system
+                }
             default: break
             }
         }

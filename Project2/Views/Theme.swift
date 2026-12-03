@@ -53,6 +53,17 @@ extension View {
         }
     }
 
+    /// A menu that looks like its label (a themed card), with no system
+    /// pop-up button chrome or arrow on the Mac.
+    func plainMenuStyle() -> some View {
+        self
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            #if os(macOS)
+            .menuIndicator(.hidden)
+            #endif
+    }
+
     /// A rounded card on the surface colour with a hairline border.
     func themedCard(cornerRadius: CGFloat = Theme.cornerRadius) -> some View {
         self

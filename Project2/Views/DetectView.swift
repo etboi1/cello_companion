@@ -8,6 +8,7 @@ struct DetectView: View {
     var onGoToDrone: () -> Void = {}
 
     @Environment(\.isWideLayout) private var isWide
+    @Environment(\.isShortLayout) private var isShort
     @Environment(AudioCoordinator.self) private var audio
 
     @State private var showingBlockedPopup = false
@@ -64,8 +65,14 @@ struct DetectView: View {
     private var nonGraphHeight: CGFloat { isWide ? 400 : 280 }
 
     var body: some View {
-        FillingScrollView(alignment: .top) { size in
-            content(graphHeight: (size.height - nonGraphHeight).clamped(to: 180...(isWide ? 620 : 420)))
+        Group {
+            if isShort {
+                sideBySide
+            } else {
+                FillingScrollView(alignment: .top) { size in
+                    content(graphHeight: (size.height - nonGraphHeight).clamped(to: 180...(isWide ? 620 : 420)))
+                }
+            }
         }
         .animation(.default, value: isListening)
         .task { await audio.detectViewAppeared() }
@@ -96,84 +103,113 @@ struct DetectView: View {
     private func content(graphHeight: CGFloat) -> some View {
         VStack(spacing: isWide ? 28 : 20) {
             referencePitchButton
-
-            VStack(spacing: 4) {
-                Text(isListening ? reading?.pitch.name ?? "–" : "–")
-                    .font(Theme.display(size: isWide ? 120 : 72))
-                    .foregroundStyle(isListening && reading != nil ? tuningColor : Theme.primaryText)
-                    .contentTransition(.interpolate)
-                    .accessibilityLabel(isListening ? reading?.pitch.spokenName ?? "No pitch" : "No pitch")
-
-                Group {
-                    if reading != nil {
-                        Text("\(detectedFrequency.formatted(.number.precision(.fractionLength(1)))) Hz")
-                            .accessibilityLabel("Detected frequency \(detectedFrequency.formatted(.number.precision(.fractionLength(1)))) hertz")
-                    } else {
-                        Text(statusText)
-                    }
-                }
-                .font((isWide ? Font.title : .title3).monospacedDigit())
-                .foregroundStyle(Theme.secondaryText)
-
-                #if os(iOS)
-                if audio.detectStatus == .microphoneDenied {
-                    Button("Allow in Settings") {
-                        if let url = URL(string: UIApplication.openSettingsURLString) {
-                            UIApplication.shared.open(url)
-                        }
-                    }
-                    .font(.subheadline)
-                    .padding(.top, 4)
-                }
-                #endif
-            }
-            .frame(maxWidth: .infinity)
-
-            ZStack {
-                PitchGraph(
-                    targetFrequency: "\(targetFrequency.formatted(.number.precision(.fractionLength(0...1)))) Hz",
-                    centsTrace: isListening ? centsTrace : [],
-                    traceColor: tuningColor,
-                    isWide: isWide
-                )
-                .saturation(isListening ? 1 : 0)
-                .opacity(isListening ? 1 : 0.4)
-
-                if !isListening {
-                    Button {
-                        showingBlockedPopup = true
-                    } label: {
-                        Label("Start tuning", systemImage: "mic.fill")
-                            .font(.headline)
-                            .padding(.horizontal, 8)
-                            .frame(height: 36)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .foregroundStyle(Theme.background)
-                    .buttonBorderShape(.capsule)
-                }
-            }
-            .frame(height: graphHeight)
-
-            if isListening, reading != nil {
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(tuningColor)
-                        .frame(width: 9, height: 9)
-
-                    Text(isInTune ? "In tune" : (cents > 0 ? "Sharp" : "Flat"))
-                    Text("·")
-                        .foregroundStyle(Theme.secondaryText)
-                    Text("\(cents >= 0 ? "+" : "−")\(Int(abs(cents).rounded()))¢")
-                        .monospacedDigit()
-                }
-                .font(isWide ? .title2.weight(.semibold) : .headline)
-                .foregroundStyle(tuningColor)
-                .accessibilityElement(children: .combine)
-            }
+            readout
+            graph.frame(height: graphHeight)
+            tuningLabel
         }
         .padding(isWide ? 32 : 24)
         .frame(maxWidth: isWide ? 960 : 620)
+    }
+
+    /// Landscape on a phone: the readout on the left, the graph on the right,
+    /// all on one screen.
+    private var sideBySide: some View {
+        HStack(spacing: 24) {
+            VStack(spacing: 12) {
+                referencePitchButton
+                readout
+                tuningLabel
+            }
+            .frame(maxWidth: 280)
+            graph
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 12)
+    }
+
+    /// The detected Pitch, its frequency (or what Detect is waiting for).
+    private var readout: some View {
+        VStack(spacing: 4) {
+            Text(isListening ? reading?.pitch.name ?? "–" : "–")
+                .font(Theme.display(size: isWide ? 120 : (isShort ? 60 : 72)))
+                .foregroundStyle(isListening && reading != nil ? tuningColor : Theme.primaryText)
+                .contentTransition(.interpolate)
+                .accessibilityLabel(isListening ? reading?.pitch.spokenName ?? "No pitch" : "No pitch")
+
+            Group {
+                if reading != nil {
+                    Text("\(detectedFrequency.formatted(.number.precision(.fractionLength(1)))) Hz")
+                        .accessibilityLabel("Detected frequency \(detectedFrequency.formatted(.number.precision(.fractionLength(1)))) hertz")
+                } else {
+                    Text(statusText)
+                        .multilineTextAlignment(.center)
+                }
+            }
+            .font((isWide ? Font.title : .title3).monospacedDigit())
+            .foregroundStyle(Theme.secondaryText)
+
+            #if os(iOS)
+            if audio.detectStatus == .microphoneDenied {
+                Button("Allow in Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    }
+                }
+                .font(.subheadline)
+                .padding(.top, 4)
+            }
+            #endif
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var graph: some View {
+        ZStack {
+            PitchGraph(
+                targetFrequency: "\(targetFrequency.formatted(.number.precision(.fractionLength(0...1)))) Hz",
+                centsTrace: isListening ? centsTrace : [],
+                traceColor: tuningColor,
+                isWide: isWide
+            )
+            .saturation(isListening ? 1 : 0)
+            .opacity(isListening ? 1 : 0.4)
+
+            if !isListening {
+                Button {
+                    showingBlockedPopup = true
+                } label: {
+                    Label("Start tuning", systemImage: "mic.fill")
+                        .font(.headline)
+                        .padding(.horizontal, 8)
+                        .frame(height: 36)
+                }
+                .buttonStyle(.borderedProminent)
+                .foregroundStyle(Theme.background)
+                .buttonBorderShape(.capsule)
+            }
+        }
+    }
+
+    /// "In tune · +2¢", in the tuning colour; empty space while there's no
+    /// reading so the layout doesn't jump.
+    @ViewBuilder
+    private var tuningLabel: some View {
+        if isListening, reading != nil {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(tuningColor)
+                    .frame(width: 9, height: 9)
+
+                Text(isInTune ? "In tune" : (cents > 0 ? "Sharp" : "Flat"))
+                Text("·")
+                    .foregroundStyle(Theme.secondaryText)
+                Text("\(cents >= 0 ? "+" : "−")\(Int(abs(cents).rounded()))¢")
+                    .monospacedDigit()
+            }
+            .font(isWide ? .title2.weight(.semibold) : .headline)
+            .foregroundStyle(tuningColor)
+            .accessibilityElement(children: .combine)
+        }
     }
 
     private var referencePitchButton: some View {
@@ -210,19 +246,21 @@ private struct ReferencePitchPicker: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 24) {
-                ReferencePitchControls(referenceA4Hz: $referenceA4Hz)
-                Spacer()
-            }
-            .padding(24)
-            .themedScreen(title: "Reference Pitch (A4)", showsAppControls: false)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
+            FittingScrollView { controls }
+                .themedScreen(title: "Reference Pitch (A4)", showsAppControls: false)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
+                    }
                 }
-            }
         }
-        .presentationDetents([.height(300)])
+        .sheetSizedToContent { controls }
+    }
+
+    private var controls: some View {
+        ReferencePitchControls(referenceA4Hz: $referenceA4Hz)
+            .padding(24)
+            .frame(idealWidth: 460)
     }
 }
 

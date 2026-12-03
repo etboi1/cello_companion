@@ -31,6 +31,7 @@ struct Recorder: View {
 
     @State private var showingDiscardConfirmation = false
     @Environment(\.isWideLayout) private var isWide
+    @Environment(\.isShortLayout) private var isShort
 
     private static let levelCount = 48
     private static let tick: Duration = .milliseconds(80)
@@ -54,43 +55,44 @@ struct Recorder: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
 
-            FillingScrollView { size in
-                // The level meter takes the height the time readout leaves.
-                let meterHeight = (size.height - (isWide ? 260 : 170)).clamped(to: 60...(isWide ? 280 : 160))
-
-                VStack(spacing: 0) {
-                    Text(formatTime(phase == .stopped ? (takePlayer.position > 0 ? takePlayer.position : recordedDuration) : elapsed))
-                        .font(Theme.display(size: isWide ? 96 : 60, weight: .regular).monospacedDigit())
-                        .contentTransition(.numericText())
-                        .accessibilityLabel("Time")
-
-                    Text(statusText)
-                        .font(isWide ? .title3 : .subheadline)
-                        .foregroundStyle(phase == .recording ? Theme.sharp : Theme.secondaryText)
-                        .multilineTextAlignment(.center)
-                        .padding(.top, 4)
-
-                    LevelMeter(levels: levels, isActive: phase == .recording)
-                        .frame(height: meterHeight)
-                        .padding(.top, isWide ? 48 : 32)
-                        .accessibilityLabel("Microphone input level")
+            if isShort {
+                // Landscape on a phone: time and meter on the left, controls
+                // on the right.
+                HStack(spacing: 24) {
+                    VStack(spacing: 0) {
+                        timeAndStatus
+                        LevelMeter(levels: levels, isActive: phase == .recording)
+                            .padding(.top, 12)
+                            .accessibilityLabel("Microphone input level")
+                    }
+                    controls
+                        .frame(width: 320)
                 }
-                .padding(.horizontal, isWide ? 32 : 20)
-                .padding(.vertical, 16)
-            }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 8)
+            } else {
+                FillingScrollView { size in
+                    // The level meter takes the height the time readout leaves.
+                    let meterHeight = (size.height - (isWide ? 260 : 170)).clamped(to: 60...(isWide ? 280 : 160))
 
-            Group {
-                if phase == .stopped {
-                    reviewControls
-                } else {
-                    recordingControls
+                    VStack(spacing: 0) {
+                        timeAndStatus
+                        LevelMeter(levels: levels, isActive: phase == .recording)
+                            .frame(height: meterHeight)
+                            .padding(.top, isWide ? 48 : 32)
+                            .accessibilityLabel("Microphone input level")
+                    }
+                    .padding(.horizontal, isWide ? 32 : 20)
+                    .padding(.vertical, 16)
                 }
+
+                controls
+                    .padding(.horizontal, isWide ? 32 : 20)
+                    .padding(.top, 8)
+                    .padding(.bottom, isWide ? 40 : 24)
             }
-            .padding(.horizontal, isWide ? 32 : 20)
-            .padding(.top, 8)
-            .padding(.bottom, isWide ? 40 : 24)
         }
-        .frame(maxWidth: isWide ? 760 : 560)
+        .frame(maxWidth: isShort ? .infinity : (isWide ? 760 : 560))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.background)
         .navigationBarBackButtonHidden(true)
@@ -112,6 +114,29 @@ struct Recorder: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("The audio you just recorded will be lost.")
+        }
+    }
+
+    private var timeAndStatus: some View {
+        VStack(spacing: 4) {
+            Text(formatTime(phase == .stopped ? (takePlayer.position > 0 ? takePlayer.position : recordedDuration) : elapsed))
+                .font(Theme.display(size: isWide ? 96 : (isShort ? 48 : 60), weight: .regular).monospacedDigit())
+                .contentTransition(.numericText())
+                .accessibilityLabel("Time")
+
+            Text(statusText)
+                .font(isWide ? .title3 : .subheadline)
+                .foregroundStyle(phase == .recording ? Theme.sharp : Theme.secondaryText)
+                .multilineTextAlignment(.center)
+        }
+    }
+
+    @ViewBuilder
+    private var controls: some View {
+        if phase == .stopped {
+            reviewControls
+        } else {
+            recordingControls
         }
     }
 
@@ -148,9 +173,9 @@ struct Recorder: View {
     // MARK: Recording controls
 
     private var recordingControls: some View {
-        let recordSize: CGFloat = isWide ? 112 : 84
-        let sideSize: CGFloat = isWide ? 84 : 64
-        return HStack(spacing: isWide ? 64 : 48) {
+        let recordSize: CGFloat = isWide ? 112 : (isShort ? 68 : 84)
+        let sideSize: CGFloat = isWide ? 84 : (isShort ? 52 : 64)
+        return HStack(spacing: isWide ? 64 : (isShort ? 28 : 48)) {
             // Pause / resume
             circleButton(
                 systemImage: phase == .paused ? "play.fill" : "pause.fill",

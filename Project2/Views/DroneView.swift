@@ -6,6 +6,7 @@ import SwiftUI
 struct DroneView: View {
     @Environment(AudioCoordinator.self) private var audio
     @Environment(\.isWideLayout) private var isWide
+    @Environment(\.isShortLayout) private var isShort
 
     private var timbre: DroneTimbre { audio.droneTimbre }
     private var pitchClass: PitchClass { audio.dronePitch.pitchClass }
@@ -34,6 +35,66 @@ struct DroneView: View {
     }
 
     var body: some View {
+        if isShort {
+            sideBySide
+        } else {
+            stacked
+        }
+    }
+
+    /// Landscape on a phone: the 12 Pitch classes in two rows on the left;
+    /// timbre, octave, and Play on the right.
+    private var sideBySide: some View {
+        GeometryReader { geometry in
+            let rowHeight = ((geometry.size.height - spacing) / 2).clamped(to: 40...120)
+            HStack(alignment: .center, spacing: 20) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: spacing), count: 6), spacing: spacing) {
+                    ForEach(PitchClass.droneGridOrder) { option in
+                        pitchButton(for: option, height: rowHeight)
+                    }
+                }
+
+                VStack(spacing: 10) {
+                    timbrePicker
+                    problemMessage
+                    Text("\(timbre.label) drone range: \(timbre.range.description)")
+                        .font(.caption)
+                        .foregroundStyle(Theme.secondaryText)
+                    Spacer(minLength: 0)
+                    HStack(alignment: .bottom) {
+                        octaveSelector
+                        Spacer()
+                        playButton
+                    }
+                }
+                .frame(width: 280)
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 10)
+    }
+
+    private var timbrePicker: some View {
+        Picker("Drone timbre", selection: timbreSelection) {
+            ForEach(DroneTimbre.allCases) { option in
+                Text(option.label).tag(option)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .controlSize(isWide ? .large : .regular)
+    }
+
+    @ViewBuilder
+    private var problemMessage: some View {
+        if let problem = audio.playbackProblem, problem == .droneUnavailable {
+            Text(problem.message)
+                .font(isWide ? .callout : .caption)
+                .foregroundStyle(Theme.sharp)
+        }
+    }
+
+    private var stacked: some View {
         // The octave stepper and play button are a regular footer in the
         // layout, so they always sit above the app's bottom bar.
         VStack(spacing: 0) {
@@ -41,13 +102,7 @@ struct DroneView: View {
                 let rowHeight = pitchRowHeight(forVisibleHeight: size.height)
 
                 VStack(spacing: 20) {
-                    Picker("Drone timbre", selection: timbreSelection) {
-                        ForEach(DroneTimbre.allCases) { option in
-                            Text(option.label).tag(option)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .controlSize(isWide ? .large : .regular)
+                    timbrePicker
 
                     LazyVGrid(columns: columns, spacing: spacing) {
                         ForEach(PitchClass.droneGridOrder) { option in
@@ -55,11 +110,7 @@ struct DroneView: View {
                         }
                     }
 
-                    if let problem = audio.playbackProblem, problem == .droneUnavailable {
-                        Text(problem.message)
-                            .font(isWide ? .callout : .caption)
-                            .foregroundStyle(Theme.sharp)
-                    }
+                    problemMessage
 
                     Text("\(timbre.label) drone range: \(timbre.range.description)")
                         .font(isWide ? .callout : .caption)
@@ -142,6 +193,8 @@ struct DroneView: View {
             select(option, octave: octave)
         } label: {
             Text(option.name)
+                .lineLimit(1)
+                .minimumScaleFactor(0.4)
                 .font(.system(size: (height * 0.36).clamped(to: 20...46), weight: isSelected ? .semibold : .regular, design: .serif))
                 .frame(maxWidth: .infinity)
                 .frame(height: height)

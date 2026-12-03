@@ -12,6 +12,7 @@ struct Metronome: View {
     /// Shown under the controls after typing an out-of-range or invalid tempo.
     @State private var tempoMessage: (text: String, isError: Bool)?
     @Environment(\.isWideLayout) private var isWide
+    @Environment(\.isShortLayout) private var isShort
 
     private var settings: MetronomeSettings { audio.metronome }
     private var beatSounds: [BeatSound] { settings.beatSounds }
@@ -20,6 +21,46 @@ struct Metronome: View {
     private var currentBeat: Int? { audio.metronomeBeat }
 
     var body: some View {
+        Group {
+            if isShort {
+                sideBySide
+            } else {
+                stacked
+            }
+        }
+        .themedScreen(title: "Metronome")
+    }
+
+    /// Landscape on a phone: beat blocks and Start on the left, the controls
+    /// on the right.
+    private var sideBySide: some View {
+        GeometryReader { geometry in
+            HStack(spacing: 24) {
+                VStack(spacing: 12) {
+                    beatBlocks(areaHeight: (geometry.size.height - 76).clamped(to: 60...240))
+                    playButton
+                    metronomeProblem
+                }
+                .frame(maxWidth: .infinity)
+
+                controls
+                    .frame(width: 340)
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 10)
+    }
+
+    @ViewBuilder
+    private var metronomeProblem: some View {
+        if let problem = audio.playbackProblem, problem == .metronomeUnavailable {
+            Text(problem.message)
+                .font(isWide ? .callout : .caption)
+                .foregroundStyle(Theme.sharp)
+        }
+    }
+
+    private var stacked: some View {
         VStack(spacing: 0) {
             FillingScrollView { size in
                 // Beat blocks take whatever height the play button and caption
@@ -35,11 +76,7 @@ struct Metronome: View {
 
                     playButton
 
-                    if let problem = audio.playbackProblem, problem == .metronomeUnavailable {
-                        Text(problem.message)
-                            .font(isWide ? .callout : .caption)
-                            .foregroundStyle(Theme.sharp)
-                    }
+                    metronomeProblem
                 }
                 .padding(isWide ? 32 : 20)
                 .frame(maxWidth: isWide ? 900 : 560)
@@ -52,7 +89,6 @@ struct Metronome: View {
                 .frame(maxWidth: isWide ? 760 : 560)
                 .frame(maxWidth: .infinity)
         }
-        .themedScreen(title: "Metronome")
     }
 
     // MARK: Beat blocks
@@ -132,6 +168,7 @@ struct Metronome: View {
         } label: {
             controlLabel(title: "Time", value: settings.timeSignature.label)
         }
+        .plainMenuStyle()
         .accessibilityLabel("Time signature, \(settings.timeSignature.label)")
     }
 
@@ -145,6 +182,7 @@ struct Metronome: View {
         } label: {
             controlLabel(title: "Subdivision", value: settings.subdivision.shortLabel)
         }
+        .plainMenuStyle()
         .accessibilityLabel("Subdivision, \(settings.subdivision.menuLabel)")
     }
 
@@ -165,6 +203,7 @@ struct Metronome: View {
                 TextField("Tempo", text: $tempoText)
                     .font(Theme.display(size: isWide ? 34 : 26).monospacedDigit())
                     .multilineTextAlignment(.center)
+                    .textFieldStyle(.plain)
                     #if os(iOS)
                     .keyboardType(.numberPad)
                     #endif
@@ -191,7 +230,12 @@ struct Metronome: View {
                 RoundedRectangle(cornerRadius: Theme.cornerRadius).strokeBorder(Theme.accent, lineWidth: 2)
             }
         }
-        .onAppear { tempoText = "\(bpm)" }
+        .onAppear {
+            tempoText = "\(bpm)"
+            // The Mac focuses the first text field when a window opens; the
+            // tempo shouldn't start out being typed into.
+            DispatchQueue.main.async { isTypingTempo = false }
+        }
         .onChange(of: bpm) { if !isTypingTempo { tempoText = "\(bpm)" } }
         .onChange(of: isTypingTempo) { _, typing in
             if typing {
@@ -231,7 +275,7 @@ struct Metronome: View {
         }
     }
 
-    private var controlHeight: CGFloat { isWide ? 92 : 64 }
+    private var controlHeight: CGFloat { isWide ? 92 : (isShort ? 54 : 64) }
 
     private func tempoButton(symbol: String, change: Int) -> some View {
         Button {

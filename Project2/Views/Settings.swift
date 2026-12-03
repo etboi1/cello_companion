@@ -1,11 +1,16 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
 
 // MARK: - Appearance
 
-/// Light or dark: follows the phone until the user picks one, then that
+/// Light or dark: follows the system until the user picks one, then that
 /// choice is remembered on this device (like the Reference pitch).
 enum AppearanceSetting: String, CaseIterable, Identifiable {
-    case matchPhone, light, dark
+    case system, light, dark
 
     static let storageKey = "appearance"
 
@@ -13,19 +18,42 @@ enum AppearanceSetting: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .matchPhone: "Match Phone"
+        case .system: "Same as System Settings"
         case .light: "Light"
         case .dark: "Dark"
         }
     }
 
-    /// Nil follows the phone.
-    var colorScheme: ColorScheme? {
+    var symbol: String {
         switch self {
-        case .matchPhone: nil
+        case .system: "circle.lefthalf.filled"
+        case .light: "sun.max"
+        case .dark: "moon"
+        }
+    }
+
+    /// Applies the choice to every window, including sheets already open.
+    /// (SwiftUI's preferredColorScheme doesn't reliably switch back to the
+    /// system's appearance, so this sets it at the window/app level.)
+    func apply() {
+        #if os(iOS)
+        let style: UIUserInterfaceStyle = switch self {
+        case .system: .unspecified
         case .light: .light
         case .dark: .dark
         }
+        for scene in UIApplication.shared.connectedScenes {
+            for window in (scene as? UIWindowScene)?.windows ?? [] {
+                window.overrideUserInterfaceStyle = style
+            }
+        }
+        #elseif os(macOS)
+        NSApplication.shared.appearance = switch self {
+        case .system: nil
+        case .light: NSAppearance(named: .aqua)
+        case .dark: NSAppearance(named: .darkAqua)
+        }
+        #endif
     }
 }
 
@@ -90,39 +118,67 @@ struct ReferencePitchControls: View {
 
 struct SettingsSheet: View {
     @Environment(AudioCoordinator.self) private var audio
-    @AppStorage(AppearanceSetting.storageKey) private var appearance: AppearanceSetting = .matchPhone
+    @AppStorage(AppearanceSetting.storageKey) private var appearance: AppearanceSetting = .system
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        @Bindable var audio = audio
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
-                    section("Appearance") {
-                        Picker("Appearance", selection: $appearance) {
-                            ForEach(AppearanceSetting.allCases) { option in
-                                Text(option.label).tag(option)
-                            }
-                        }
-                        .pickerStyle(.segmented)
+            FittingScrollView { content }
+                .themedScreen(title: "Settings", showsAppControls: false)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { dismiss() }
                     }
+                }
+        }
+        .sheetSizedToContent { content }
+    }
 
-                    section("Reference Pitch (A4)") {
-                        ReferencePitchControls(referenceA4Hz: $audio.referencePitch)
-                            .padding(.vertical, 8)
+    private var content: some View {
+        @Bindable var audio = audio
+        return VStack(alignment: .leading, spacing: 28) {
+            section("Appearance") {
+                VStack(spacing: 0) {
+                    ForEach(AppearanceSetting.allCases) { option in
+                        appearanceRow(option)
+                        if option != AppearanceSetting.allCases.last {
+                            Theme.divider.frame(height: 1)
+                        }
                     }
                 }
-                .padding(24)
             }
-            .themedScreen(title: "Settings", showsAppControls: false)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
+
+            section("Reference Pitch (A4)") {
+                ReferencePitchControls(referenceA4Hz: $audio.referencePitch)
+                    .padding(.vertical, 8)
             }
         }
-        .preferredColorScheme(appearance.colorScheme)
-        .presentationDetents([.medium, .large])
+        .padding(24)
+        .frame(idealWidth: 460)
+    }
+
+    private func appearanceRow(_ option: AppearanceSetting) -> some View {
+        Button {
+            appearance = option
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: option.symbol)
+                    .frame(width: 24)
+                    .foregroundStyle(Theme.accent)
+                Text(option.label)
+                    .foregroundStyle(Theme.primaryText)
+                Spacer()
+                if appearance == option {
+                    Image(systemName: "checkmark")
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Theme.accent)
+                }
+            }
+            .padding(.vertical, 12)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(appearance == option ? .isSelected : [])
     }
 
     private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

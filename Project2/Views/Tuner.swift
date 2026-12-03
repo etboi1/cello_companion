@@ -20,19 +20,16 @@ struct Tuner: View {
         #endif
     }
     @Environment(\.isWideLayout) private var isWideLayout
+    @Environment(\.isShortLayout) private var isShort
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Tuning Mode", selection: $mode) {
-                ForEach(Mode.allCases) { mode in
-                    Text(mode.rawValue).tag(mode)
-                }
+            if !isShort {
+                modePicker
+                    .frame(maxWidth: isWideLayout ? 520 : 440)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 8)
             }
-            .pickerStyle(.segmented)
-            .controlSize(isWideLayout ? .large : .regular)
-            .frame(maxWidth: isWideLayout ? 520 : 440)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 8)
 
             switch mode {
             case .detect: DetectView(onGoToDrone: { mode = .drone })
@@ -40,5 +37,24 @@ struct Tuner: View {
             }
         }
         .themedScreen(title: "Tuner")
+        .toolbar {
+            // In landscape the switch replaces the title, saving a row.
+            if isShort {
+                ToolbarItem(placement: .principal) {
+                    modePicker.frame(width: 280)
+                }
+            }
+        }
+    }
+
+    private var modePicker: some View {
+        Picker("Tuning Mode", selection: $mode) {
+            ForEach(Mode.allCases) { mode in
+                Text(mode.rawValue).tag(mode)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .controlSize(isWideLayout ? .large : .regular)
     }
 }
