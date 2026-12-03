@@ -25,6 +25,9 @@ final class AccountService {
 
     @ObservationIgnored private let auth: Auth
     @ObservationIgnored private let users: CollectionReference
+    /// Watches the logged-in user's profile, to notice the account being
+    /// deleted on another device.
+    @ObservationIgnored private var profileWatch: (uid: String, listener: ListenerRegistration)?
 
     init(auth: Auth = .auth(), firestore: Firestore = .firestore()) {
         self.auth = auth
@@ -76,6 +79,19 @@ final class AccountService {
         }
     }
 
+    /// Logs out if the account was deleted while the app wasn't running.
+    func appBecameActive() async {
+        guard let user = auth.currentUser else { return }
+        do {
+            try await user.reload()
+        } catch {
+            let gone: [AuthErrorCode] = [.userNotFound, .userTokenExpired, .invalidUserToken, .userDisabled]
+            let nsError = error as NSError
+            guard nsError.domain == AuthErrorDomain, gone.contains(where: { $0.rawValue == nsError.code }) else { return }
+            logOut(ofDeletedAccount: user.uid)
+        }
+    }
+
     func logOut() throws {
         try auth.signOut()
         refresh()
@@ -94,9 +110,11 @@ final class AccountService {
         try await mappingAuthErrors { try await user.reauthenticate(with: credential) }
 
         try await deletingUserData()
+        // This device mustn't log itself out halfway, when its profile goes.
+        stopWatchingProfile()
+        defer { refresh() }
         try await users.document(user.uid).delete()
         try await mappingAuthErrors { try await user.delete() }
-        refresh()
     }
 
     /// The logged-in user's saved profile, or nil when logged out.
@@ -115,6 +133,40 @@ final class AccountService {
         currentAccount = auth.currentUser.map {
             Account(uid: $0.uid, email: $0.email ?? "", displayName: $0.displayName ?? "")
         }
+        watchProfile()
+    }
+
+    /// Firebase doesn't tell a device when its account is deleted elsewhere,
+    /// and its login keeps working for up to an hour. Deleting an account also
+    /// deletes its profile, so the profile disappearing is the signal.
+    private func watchProfile() {
+        guard let uid = currentAccount?.uid else { return stopWatchingProfile() }
+        guard profileWatch?.uid != uid else { return }
+        stopWatchingProfile()
+        var hasSeenProfile = false
+        let listener = users.document(uid).addSnapshotListener { [weak self] snapshot, _ in
+            MainActor.assumeIsolated {
+                guard let snapshot else { return }
+                if snapshot.exists {
+                    hasSeenProfile = true
+                } else if hasSeenProfile, !snapshot.metadata.isFromCache, !snapshot.metadata.hasPendingWrites {
+                    self?.logOut(ofDeletedAccount: uid)
+                }
+            }
+        }
+        profileWatch = (uid, listener)
+    }
+
+    private func stopWatchingProfile() {
+        profileWatch?.listener.remove()
+        profileWatch = nil
+    }
+
+    private func logOut(ofDeletedAccount uid: String) {
+        // Firebase may already have logged this device out by itself.
+        guard let current = auth.currentUser else { return refresh() }
+        guard current.uid == uid else { return }
+        try? logOut()
     }
 
     /// Runs a Firebase Auth call, translating its errors into `AccountError`.

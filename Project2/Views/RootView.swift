@@ -112,9 +112,21 @@ struct RootView: View {
             // briefly inactive, which shouldn't stop Detect.
             switch phase {
             case .background: audio.appWentToBackground()
-            case .active: Task { await audio.appBecameActive() }
+            case .active:
+                Task { await audio.appBecameActive() }
+                Task { await accounts.appBecameActive() }
             default: break
             }
+        }
+        .onChange(of: accounts.currentAccount?.uid) { old, new in
+            // Logged out, perhaps because the account was deleted on another
+            // device: leave any screen that belonged to it.
+            guard old != nil, new == nil else { return }
+            if audio.recording != .none {
+                audio.stopRecording()
+                audio.discardRecording()
+            }
+            router.popToRoot()
         }
         .task(id: accounts.currentAccount?.uid) {
             // One journal per logged-in user, replaced on log in / log out.

@@ -41,6 +41,9 @@ final class PracticeJournal {
     /// show. Cleared with `dismissWriteFailure()`.
     private(set) var writeFailure: String?
 
+    /// Practice Notes deleted since they were listed, here or on another device.
+    private var deletedIDs: Set<PracticeNote.ID> = []
+
     var days: [PracticeNoteDay] { PracticeNoteDay.group(practiceNotes) }
 
     let userID: String
@@ -74,11 +77,11 @@ final class PracticeJournal {
         case practiceNoteID = "practiceNoteId", fileName, durationSeconds
     }
 
-    init(userID: String, connectivity: Connectivity = NetworkMonitor.shared) {
+    init(userID: String, connectivity: Connectivity = NetworkMonitor.shared, firestore: Firestore = .firestore()) {
         self.userID = userID
         self.connectivity = connectivity
-        collection = Firestore.firestore().collection("practiceNotes")
-        recordingsCollection = Firestore.firestore().collection("recordings")
+        collection = firestore.collection("practiceNotes")
+        recordingsCollection = firestore.collection("recordings")
     }
 
     /// Starts the live lists; returns once the first of each has arrived.
@@ -127,11 +130,18 @@ final class PracticeJournal {
         savedContent[practiceNote.id] != nil
     }
 
+    /// Whether this Practice Note was deleted, here or on another device.
+    func wasDeleted(_ practiceNote: PracticeNote) -> Bool {
+        deletedIDs.contains(practiceNote.id)
+    }
+
     /// Saves a Practice Note's title and body, bumping its updatedAt.
     ///
     /// - A new Practice Note that's still blank is discarded, never written.
     /// - A save with nothing changed since the last one does nothing.
+    /// - A deleted Practice Note stays deleted.
     func save(_ practiceNote: PracticeNote) async throws {
+        if wasDeleted(practiceNote) { return }
         let content = SavedContent(title: practiceNote.title, body: practiceNote.body)
         let previous = savedContent[practiceNote.id]
         if previous == nil && practiceNote.isBlank { return }
@@ -146,11 +156,22 @@ final class PracticeJournal {
         // Recorded before the write so a second save while offline (the write
         // still pending) is seen as an update, not a new Practice Note.
         savedContent[practiceNote.id] = SavedContent(title: practiceNote.title, body: practiceNote.body)
+        let document = collection.document(practiceNote.id)
         do {
-            // Merged, so the Recording counter on the document is kept.
-            try await collection.document(practiceNote.id).setData(practiceNoteFields(practiceNote), merge: true)
+            if previous == nil {
+                try await document.setData(practiceNoteFields(practiceNote), merge: true)
+            } else {
+                // Only changes one that still exists, so an edit can't bring
+                // back a Practice Note deleted on another device.
+                try await document.updateData(practiceNoteFields(practiceNote))
+            }
         } catch {
+            if previous != nil, let current = try? await document.getDocument(source: .server), !current.exists {
+                markDeleted(practiceNote.id)
+                return
+            }
             savedContent[practiceNote.id] = previous
+            deletedIDs.remove(practiceNote.id)
             throw error
         }
     }
@@ -176,7 +197,12 @@ final class PracticeJournal {
             try await delete(recording)
         }
         try await collection.document(practiceNote.id).delete()
-        savedContent[practiceNote.id] = nil
+        markDeleted(practiceNote.id)
+    }
+
+    private func markDeleted(_ id: PracticeNote.ID) {
+        deletedIDs.insert(id)
+        savedContent[id] = nil
     }
 
     private func practiceNoteFields(_ practiceNote: PracticeNote) -> [String: Any] {
@@ -275,7 +301,7 @@ final class PracticeJournal {
         ]
         let counter = Field.recordingsCreated.rawValue
 
-        let result = try await Firestore.firestore().runTransaction { transaction, errorPointer -> Any? in
+        let result = try await collection.firestore.runTransaction { transaction, errorPointer -> Any? in
             let snapshot: DocumentSnapshot
             do {
                 snapshot = try transaction.getDocument(practiceNoteRef)
@@ -425,9 +451,13 @@ final class PracticeJournal {
             return
         }
         loadError = nil
+        let listedBefore = practiceNotes.map(\.id)
         practiceNotes = snapshot.documents
             .compactMap(Self.practiceNote(from:))
             .sorted(by: PracticeNote.newestFirst)
+        let listedNow = Set(practiceNotes.map(\.id))
+        for id in listedBefore where !listedNow.contains(id) { markDeleted(id) }
+        deletedIDs.subtract(listedNow)
         for practiceNote in practiceNotes where savedContent[practiceNote.id] == nil {
             savedContent[practiceNote.id] = SavedContent(title: practiceNote.title, body: practiceNote.body)
         }

@@ -129,9 +129,11 @@ struct PracticeNoteEditor: View {
             if !isPlaying { playingRecordingID = nil }
         }
         .onAppear {
+            closeIfDeletedElsewhere()
             isNew = !(journal?.isSaved(practiceNote) ?? false)
             if isNew { focusedField = .title }
         }
+        .onChange(of: journal?.wasDeleted(practiceNote)) { closeIfDeletedElsewhere() }
         .onDisappear {
             recordingPlayer.pause()
             save()
@@ -150,6 +152,16 @@ struct PracticeNoteEditor: View {
     private func save() {
         guard !isDeleted else { return }
         journal?.saveInBackground(edited)
+    }
+
+    /// Closes the editor when its Practice Note was deleted on another device.
+    /// Not while the recorder is open on top: a Take in progress isn't thrown
+    /// away, and saving it keeps the Practice Note.
+    private func closeIfDeletedElsewhere() {
+        guard !isDeleted, journal?.wasDeleted(practiceNote) == true,
+              router.path.last == .practiceNote(practiceNote) else { return }
+        isDeleted = true
+        router.pop()
     }
 
     private func delete() {
