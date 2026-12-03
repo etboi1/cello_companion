@@ -222,12 +222,11 @@ struct AppControls: ViewModifier {
                 }
             }
             .sheet(isPresented: $showingSettings) { SettingsSheet() }
-            .alert("Delete your account?", isPresented: $confirmingDelete) {
-                SecureField("Password", text: $password)
-                Button("Delete Account", role: .destructive, action: deleteAccount)
-                Button("Cancel", role: .cancel) { password = "" }
-            } message: {
-                Text("Your account and all your Practice Notes and Recordings will be deleted. This can't be undone. Enter your password to confirm.")
+            .appDialog("Delete your account?",
+                       message: "Your account and all your Practice Notes and Recordings will be deleted. This can't be undone. Enter your password to confirm.",
+                       isPresented: $confirmingDelete,
+                       buttons: [DialogButton(title: "Delete Account", isDestructive: true, action: deleteAccount)]) {
+                SecureField("Password", text: $password).dialogField()
             }
             .errorAlert("Account", message: $accountError)
             .overlay {

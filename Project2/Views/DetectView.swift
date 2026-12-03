@@ -87,13 +87,11 @@ struct DetectView: View {
             // time it opens while something plays.
             if status == .blockedByPlayback { showingBlockedPopup = true }
         }
-        .alert(blockedTitle, isPresented: $showingBlockedPopup) {
-            Button("Stop & Tune") { Task { await audio.stopPlaybackAndTune() } }
-            Button("Go to Drone", action: onGoToDrone)
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Detect can't listen while the app is playing sound.")
-        }
+        .appDialog(blockedTitle, message: "Detect can't listen while the app is playing sound.",
+                   isPresented: $showingBlockedPopup, buttons: [
+            DialogButton(title: "Stop & Tune") { Task { await audio.stopPlaybackAndTune() } },
+            DialogButton(title: "Go to Drone", action: onGoToDrone),
+        ])
         .sheet(isPresented: $showingReferencePicker) {
             @Bindable var audio = audio
             ReferencePitchPicker(referenceA4Hz: $audio.referencePitch)

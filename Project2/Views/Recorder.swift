@@ -105,16 +105,14 @@ struct Recorder: View {
                 TrimSheet(title: "Recording", audio: take, onSave: trim)
             }
         }
-        .alert("Discard this recording?", isPresented: $showingDiscardConfirmation) {
-            Button("Discard", role: .destructive) {
+        .appDialog("Discard this recording?", message: "The audio you just recorded will be lost.",
+                   isPresented: $showingDiscardConfirmation, buttons: [
+            DialogButton(title: "Discard", isDestructive: true) {
                 takePlayer.pause()
                 audio.discardRecording()
                 router.pop()
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("The audio you just recorded will be lost.")
-        }
+            },
+        ])
     }
 
     private var timeAndStatus: some View {

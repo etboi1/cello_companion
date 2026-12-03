@@ -24,6 +24,7 @@ struct PracticeNoteEditor: View {
     @State private var recordingPlayer = AudioFilePlayer()
     @State private var playbackError: String?
     @State private var renamingRecording: Recording?
+    @State private var showingRename = false
     @State private var renameText = ""
     /// The Recording being trimmed and its downloaded audio.
     @State private var trimming: TrimTarget?
@@ -107,16 +108,12 @@ struct PracticeNoteEditor: View {
                 }
             }
         }
-        .alert("Delete this Practice Note?", isPresented: $showingDeleteConfirmation) {
-            Button("Delete", role: .destructive, action: delete)
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(deleteWarning)
-        }
-        .alert("Rename Recording", isPresented: renameAlertBinding) {
-            TextField("Title", text: $renameText)
-            Button("Save") { applyRename() }
-            Button("Cancel", role: .cancel) {}
+        .appDialog("Delete this Practice Note?", message: deleteWarning,
+                   isPresented: $showingDeleteConfirmation,
+                   buttons: [DialogButton(title: "Delete", isDestructive: true, action: delete)])
+        .appDialog("Rename Recording", isPresented: $showingRename,
+                   buttons: [DialogButton(title: "Save", action: applyRename)]) {
+            TextField("Title", text: $renameText).dialogField()
         }
         .errorAlert("Couldn't play recording", message: $playbackError)
         .errorAlert("Couldn't trim recording", message: $trimError)
@@ -237,6 +234,7 @@ struct PracticeNoteEditor: View {
         Button("Rename", systemImage: "pencil") {
             renameText = recording.title
             renamingRecording = recording
+            showingRename = true
         }
         // Like Save, Trim is unavailable offline (the trimmed audio replaces
         // the stored file).
@@ -332,13 +330,6 @@ struct PracticeNoteEditor: View {
         case 1: "Its recording will be deleted too. This can't be undone."
         default: "Its \(recordings.count) recordings will be deleted too. This can't be undone."
         }
-    }
-
-    private var renameAlertBinding: Binding<Bool> {
-        Binding(
-            get: { renamingRecording != nil },
-            set: { if !$0 { renamingRecording = nil } }
-        )
     }
 
     private func applyRename() {
