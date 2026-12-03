@@ -55,10 +55,10 @@ struct PracticeNoteEditor: View {
             VStack(alignment: .leading, spacing: isWide ? 20 : 16) {
                 Text(practiceNote.createdAt.formatted(date: .complete, time: .shortened))
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.secondaryText)
 
                 TextField("Title (optional)", text: $title, axis: .vertical)
-                    .font((isWide ? Font.largeTitle : .title2).weight(.semibold))
+                    .font(Theme.heading(isWide ? .largeTitle : .title2))
                     .focused($focusedField, equals: .title)
                     .submitLabel(.next)
                     .onSubmit { focusedField = .body }
@@ -67,7 +67,7 @@ struct PracticeNoteEditor: View {
                     if bodyText.isEmpty {
                         Text("What did you work on?")
                             .font(isWide ? .title3 : .body)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(Theme.secondaryText.opacity(0.7))
                             .padding(.top, 8)
                             .padding(.leading, 5)
                             .allowsHitTesting(false)
@@ -96,7 +96,7 @@ struct PracticeNoteEditor: View {
             }
             .padding(isWide ? 32 : 20)
         }
-        .navigationTitle(isNew ? "New Practice Note" : "Practice Note")
+        .themedScreen(title: isNew ? "New Practice Note" : "Practice Note")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -165,7 +165,7 @@ struct PracticeNoteEditor: View {
     private var recordingsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Recordings")
-                .font(isWide ? .title2.weight(.semibold) : .headline)
+                .font(Theme.heading(isWide ? .title2 : .headline))
                 .padding(.top, 8)
 
             VStack(spacing: 0) {
@@ -176,7 +176,7 @@ struct PracticeNoteEditor: View {
                     }
                 }
             }
-            .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
         }
     }
 
@@ -189,7 +189,7 @@ struct PracticeNoteEditor: View {
             } label: {
                 Image(systemName: isPlaying ? "pause.circle.fill" : "play.circle.fill")
                     .font(.system(size: isWide ? 40 : 32))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Theme.accent)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(isPlaying ? "Pause \(recording.title)" : "Play \(recording.title)")
@@ -200,7 +200,7 @@ struct PracticeNoteEditor: View {
                     .lineLimit(1)
                 Text(trimmingRecordingID == recording.id ? "Trimming…" : formatDuration(recording.durationSeconds))
                     .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.secondaryText)
             }
 
             Spacer()
@@ -300,8 +300,9 @@ struct PracticeNoteEditor: View {
                 .frame(height: isWide ? 64 : 52)
         }
         .buttonStyle(.borderedProminent)
+        .foregroundStyle(Theme.background)
         .buttonBorderShape(.capsule)
-        .tint(.red)
+        .tint(Theme.sharp)
         .shadow(color: .black.opacity(0.15), radius: 6, y: 3)
     }
 

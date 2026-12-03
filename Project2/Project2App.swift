@@ -19,6 +19,9 @@ struct Project2App: App {
     }()
 
     init() {
+        #if os(iOS)
+        ThemeAppearance.apply()
+        #endif
         FirebaseSetup.configure()
         _accounts = State(initialValue: AccountService())
     }

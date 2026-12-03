@@ -47,6 +47,12 @@ struct DetectView: View {
 
     private var detectedFrequency: Double { reading?.frequency ?? 0 }
 
+    /// In tune: muted green; flat: steel blue; sharp: brick red.
+    private var tuningColor: Color {
+        if isInTune { return Theme.inTune }
+        return cents > 0 ? Theme.sharp : Theme.flat
+    }
+
     private func recordTrace(_ reading: TuningReading?) {
         guard let reading else { return }
         centsTrace.append(CGFloat(reading.cents))
@@ -93,8 +99,8 @@ struct DetectView: View {
 
             VStack(spacing: 4) {
                 Text(isListening ? reading?.pitch.name ?? "–" : "–")
-                    .font(.system(size: isWide ? 120 : 64, weight: .semibold, design: .rounded))
-                    .foregroundStyle(isListening && isInTune ? Color.green : Color.primary)
+                    .font(Theme.display(size: isWide ? 120 : 72))
+                    .foregroundStyle(isListening && reading != nil ? tuningColor : Theme.primaryText)
                     .contentTransition(.interpolate)
                     .accessibilityLabel(isListening ? reading?.pitch.spokenName ?? "No pitch" : "No pitch")
 
@@ -107,7 +113,7 @@ struct DetectView: View {
                     }
                 }
                 .font((isWide ? Font.title : .title3).monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.secondaryText)
 
                 #if os(iOS)
                 if audio.detectStatus == .microphoneDenied {
@@ -127,7 +133,7 @@ struct DetectView: View {
                 PitchGraph(
                     targetFrequency: "\(targetFrequency.formatted(.number.precision(.fractionLength(0...1)))) Hz",
                     centsTrace: isListening ? centsTrace : [],
-                    traceColor: isInTune ? .green : .accentColor,
+                    traceColor: tuningColor,
                     isWide: isWide
                 )
                 .saturation(isListening ? 1 : 0)
@@ -143,6 +149,7 @@ struct DetectView: View {
                             .frame(height: 36)
                     }
                     .buttonStyle(.borderedProminent)
+                    .foregroundStyle(Theme.background)
                     .buttonBorderShape(.capsule)
                 }
             }
@@ -151,17 +158,17 @@ struct DetectView: View {
             if isListening, reading != nil {
                 HStack(spacing: 8) {
                     Circle()
-                        .fill(isInTune ? Color.green : Color.orange)
+                        .fill(tuningColor)
                         .frame(width: 9, height: 9)
 
                     Text(isInTune ? "In tune" : (cents > 0 ? "Sharp" : "Flat"))
                     Text("·")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.secondaryText)
                     Text("\(cents >= 0 ? "+" : "−")\(Int(abs(cents).rounded()))¢")
                         .monospacedDigit()
                 }
                 .font(isWide ? .title2.weight(.semibold) : .headline)
-                .foregroundStyle(isInTune ? Color.green : Color.primary)
+                .foregroundStyle(tuningColor)
                 .accessibilityElement(children: .combine)
             }
         }
@@ -183,7 +190,7 @@ struct DetectView: View {
             .font(isWide ? .title3.weight(.medium) : .subheadline.weight(.medium))
             .padding(.horizontal, isWide ? 20 : 14)
             .frame(height: isWide ? 48 : 34)
-            .background(Color.secondary.opacity(0.12), in: Capsule())
+            .background(Theme.surface, in: Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Reference pitch, A4 equals \(Int(referenceA4Hz)) hertz")
@@ -207,7 +214,7 @@ private struct ReferencePitchPicker: View {
         NavigationStack {
             VStack(spacing: 24) {
                 Text("\(referenceA4Hz.formatted(.number.precision(.fractionLength(0)))) Hz")
-                    .font(.system(size: 48, weight: .semibold, design: .rounded).monospacedDigit())
+                    .font(Theme.display(size: 48).monospacedDigit())
                     .contentTransition(.numericText(value: referenceA4Hz))
                     .accessibilityLabel("A4 equals \(Int(referenceA4Hz)) hertz")
 
@@ -237,7 +244,7 @@ private struct ReferencePitchPicker: View {
                 Spacer()
             }
             .padding(24)
-            .navigationTitle("Reference Pitch (A4)")
+            .themedScreen(title: "Reference Pitch (A4)")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -259,7 +266,7 @@ private struct ReferencePitchPicker: View {
             Image(systemName: symbol)
                 .font(.headline)
                 .frame(width: 44, height: 44)
-                .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
         .buttonRepeatBehavior(.enabled)
@@ -269,7 +276,7 @@ private struct ReferencePitchPicker: View {
 private struct PitchGraph: View {
     let targetFrequency: String
     let centsTrace: [CGFloat]
-    var traceColor: Color = .accentColor
+    var traceColor: Color = Theme.accent
     var isWide = false
 
     private let verticalInset: CGFloat = 12
@@ -292,7 +299,7 @@ private struct PitchGraph: View {
                         Text(label.text)
                             .font(labelFont(isTarget: label.cents == 0))
                             .monospacedDigit()
-                            .foregroundStyle(label.cents == 0 ? Color.primary : Color.secondary)
+                            .foregroundStyle(label.cents == 0 ? Theme.primaryText : Theme.secondaryText)
                             .frame(width: geometry.size.width, alignment: .trailing)
                             .position(
                                 x: geometry.size.width / 2,
@@ -315,7 +322,7 @@ private struct PitchGraph: View {
 
                 context.fill(
                     Path(roundedRect: inTuneBand, cornerRadius: 4),
-                    with: .color(.green.opacity(0.16))
+                    with: .color(Theme.inTune.opacity(0.18))
                 )
 
                 for cents: CGFloat in [50, 25, 0, -25, -50] {
@@ -325,7 +332,7 @@ private struct PitchGraph: View {
                     gridLine.addLine(to: CGPoint(x: size.width, y: y))
                     context.stroke(
                         gridLine,
-                        with: .color(cents == 0 ? Color.primary.opacity(0.4) : Color.secondary.opacity(0.2)),
+                        with: .color(cents == 0 ? Theme.primaryText.opacity(0.4) : Theme.divider),
                         style: cents == 0
                             ? StrokeStyle(lineWidth: 1.5, dash: [5, 4])
                             : StrokeStyle(lineWidth: 1)
@@ -364,7 +371,7 @@ private struct PitchGraph: View {
                 }
             }
             .background(
-                Color.secondary.opacity(0.06),
+                Theme.surface,
                 in: RoundedRectangle(cornerRadius: 14)
             )
             .clipShape(RoundedRectangle(cornerRadius: 14))

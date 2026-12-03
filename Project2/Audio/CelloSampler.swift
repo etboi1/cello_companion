@@ -1,33 +1,32 @@
 import Foundation
 
 /// The cello Drone: plays a `CelloSample` shifted to the Drone's Pitch,
-/// looping its steady stretch. Changing to a Pitch on the same sample glides;
-/// changing to another sample crossfades. Pure; the audio engine calls
-/// `render`.
+/// looping its steady stretch. Changing Pitch starts the new one cleanly and
+/// fades the old one out over a few milliseconds, with no slide in between.
+/// Pure; the audio engine calls `render`.
 nonisolated struct CelloSampler: Sendable {
     let sampleRate: Double
 
-    private static let outputLevel: Float = 0.8
-    private static let fadeSeconds = 0.03
-    private static let glideSeconds = 0.02
+    /// Every sample is scaled to this steady loudness (RMS), matching the
+    /// organ and leaving room for the Metronome's clicks on top.
+    static let targetLoudness: Float = 0.045
+    /// How long a Pitch takes to start or stop.
+    private static let fadeSeconds = 0.01
 
     private struct Player: Sendable {
         let sample: CelloSample
+        let rate: Double
         var position: Double
-        var rate: Double
-        var targetRate: Double
         var gain = 0.0
-        var targetGain = 1.0
+        var isStopping = false
     }
 
     private var players: [Player] = []
     private let fadeStep: Double
-    private let glideStep: Double
 
     init(sampleRate: Double) {
         self.sampleRate = sampleRate
-        fadeStep = 1 - exp(-1 / (Self.fadeSeconds * sampleRate))
-        glideStep = 1 - exp(-1 / (Self.glideSeconds * sampleRate))
+        fadeStep = 1 / (Self.fadeSeconds * sampleRate)
     }
 
     var isSilent: Bool { players.isEmpty }
@@ -37,16 +36,14 @@ nonisolated struct CelloSampler: Sendable {
     mutating func start(_ sample: CelloSample, pitch: Pitch, reference: Double) {
         let rate = sample.sampleRate / sampleRate * pitch.frequency(reference: reference) / sample.recordedFrequency
 
-        if let index = players.firstIndex(where: { $0.sample.pitch == sample.pitch && $0.targetGain > 0 }) {
-            players[index].targetRate = rate
-            return
-        }
-        for index in players.indices { players[index].targetGain = 0 }
-        players.append(Player(sample: sample, position: Double(sample.loopStart), rate: rate, targetRate: rate))
+        if let current = players.last, !current.isStopping,
+           current.sample.pitch == sample.pitch, current.rate == rate { return }
+        for index in players.indices { players[index].isStopping = true }
+        players.append(Player(sample: sample, rate: rate, position: Double(sample.loopStart)))
     }
 
     mutating func stop() {
-        for index in players.indices { players[index].targetGain = 0 }
+        for index in players.indices { players[index].isStopping = true }
     }
 
     mutating func render(frameCount: Int) -> [Float] {
@@ -65,17 +62,16 @@ nonisolated struct CelloSampler: Sendable {
         for index in players.indices {
             render(&players[index], into: buffer)
         }
-        // Below −60 dB counts as faded out.
-        players.removeAll { $0.targetGain == 0 && $0.gain < 1e-3 }
+        players.removeAll { $0.isStopping && $0.gain <= 0 }
     }
 
     private func render(_ player: inout Player, into buffer: UnsafeMutableBufferPointer<Float>) {
         let sample = player.sample
         let loopLength = Double(sample.loopEnd - sample.loopStart)
+        let level = sample.loopLoudness > 0 ? Self.targetLoudness / sample.loopLoudness : 0
         for index in buffer.indices {
-            player.gain += (player.targetGain - player.gain) * fadeStep
-            player.rate += (player.targetRate - player.rate) * glideStep
-            buffer[index] += Float(player.gain) * Self.outputLevel * Self.loopedValue(sample, at: player.position)
+            player.gain = player.isStopping ? max(player.gain - fadeStep, 0) : min(player.gain + fadeStep, 1)
+            buffer[index] += Float(player.gain) * level * Self.loopedValue(sample, at: player.position)
             player.position += player.rate
             if player.position >= Double(sample.loopEnd) { player.position -= loopLength }
         }

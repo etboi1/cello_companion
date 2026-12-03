@@ -52,5 +52,5 @@ nonisolated struct PracticeNoteDay: Identifiable, Sendable {
 
 private extension String {
     /// Without leading or trailing spaces and newlines.
-    var trimmedForDisplay: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+    nonisolated var trimmedForDisplay: String { trimmingCharacters(in: .whitespacesAndNewlines) }
 }

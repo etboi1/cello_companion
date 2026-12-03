@@ -1,53 +1,53 @@
 import Foundation
 
 /// A synthesized organ sound for the Drone: a handful of harmonics, like an
-/// organ's drawbars, with smooth fades and glides so starting, stopping, and
-/// changing Pitch never click. Pure; the audio engine calls `render`.
+/// organ's drawbars. Changing Pitch is like playing a new key: the old Pitch
+/// stops and the new one starts, crossfaded over a few milliseconds so it
+/// doesn't click, with no slide in between. Pure; the audio engine calls
+/// `render`.
 nonisolated struct OrganSynth: Sendable {
     let sampleRate: Double
 
     /// Relative strength of harmonics 1, 2, 3…
     private static let harmonics: [Double] = [1.0, 0.6, 0.4, 0.25, 0.15, 0.1]
-    private static let outputLevel = 0.3
-    /// How quickly the Pitch glides and the volume fades (time constants).
-    private static let glideSeconds = 0.02
-    private static let fadeSeconds = 0.015
+    /// Gives a steady loudness (RMS) of about 0.045, matching the cello Drone
+    /// and leaving room for the Metronome's clicks on top.
+    static let outputLevel = 0.126
+    /// How long a Pitch takes to start or stop.
+    private static let fadeSeconds = 0.01
 
-    /// The Pitch being sounded, in Hz. Setting it glides there.
-    var frequency: Double = 220
-    private var currentFrequency: Double = 220
-    private var gain = 0.0
-    private var targetGain = 0.0
-    /// Position in the fundamental's cycle, 0..<1.
-    private var phase = 0.0
+    /// One sounding Pitch: like an organ pipe, it starts, sounds, and stops.
+    private struct Pipe: Sendable {
+        let frequency: Double
+        var phase = 0.0
+        var gain = 0.0
+        var isStopping = false
+    }
 
-    private let glideStep: Double
+    private var pipes: [Pipe] = []
     private let fadeStep: Double
     private let amplitudeScale: Double
 
     init(sampleRate: Double) {
         self.sampleRate = sampleRate
-        glideStep = 1 - exp(-1 / (Self.glideSeconds * sampleRate))
-        fadeStep = 1 - exp(-1 / (Self.fadeSeconds * sampleRate))
+        fadeStep = 1 / (Self.fadeSeconds * sampleRate)
         amplitudeScale = Self.outputLevel / Self.harmonics.reduce(0, +)
     }
 
     /// Fully faded out after `stop()`.
-    var isSilent: Bool { targetGain == 0 && gain < 1e-4 }
+    var isSilent: Bool { pipes.isEmpty }
 
-    /// Fades in at `frequency` (no glide from the previous Pitch).
+    /// Sounds `frequency`; if another Pitch is sounding it stops as this
+    /// one starts.
     mutating func start(frequency: Double) {
-        if isSilent {
-            currentFrequency = frequency
-            phase = 0
-        }
-        self.frequency = frequency
-        targetGain = 1
+        if let current = pipes.last, !current.isStopping, current.frequency == frequency { return }
+        for index in pipes.indices { pipes[index].isStopping = true }
+        pipes.append(Pipe(frequency: frequency))
     }
 
     /// Fades out.
     mutating func stop() {
-        targetGain = 0
+        for index in pipes.indices { pipes[index].isStopping = true }
     }
 
     mutating func render(frameCount: Int) -> [Float] {
@@ -57,27 +57,30 @@ nonisolated struct OrganSynth: Sendable {
     }
 
     mutating func render(into buffer: UnsafeMutableBufferPointer<Float>) {
-        if isSilent {
-            gain = 0
-            for index in buffer.indices { buffer[index] = 0 }
-            return
+        for index in buffer.indices { buffer[index] = 0 }
+        for index in pipes.indices {
+            render(&pipes[index], into: buffer)
         }
+        pipes.removeAll { $0.isStopping && $0.gain <= 0 }
+    }
+
+    private func render(_ pipe: inout Pipe, into buffer: UnsafeMutableBufferPointer<Float>) {
         let nyquist = sampleRate / 2
         for index in buffer.indices {
-            currentFrequency += (frequency - currentFrequency) * glideStep
-            gain += (targetGain - gain) * fadeStep
+            pipe.gain = pipe.isStopping ? max(pipe.gain - fadeStep, 0) : min(pipe.gain + fadeStep, 1)
+            guard pipe.gain > 0 else { continue }
 
             var sample = 0.0
             for (offset, strength) in Self.harmonics.enumerated() {
                 let multiple = Double(offset + 1)
                 // Leave out harmonics too high to play back cleanly.
-                guard currentFrequency * multiple < nyquist * 0.9 else { break }
-                sample += strength * sin(2 * .pi * multiple * phase)
+                guard pipe.frequency * multiple < nyquist * 0.9 else { break }
+                sample += strength * sin(2 * .pi * multiple * pipe.phase)
             }
-            buffer[index] = Float(sample * amplitudeScale * gain)
+            buffer[index] += Float(sample * amplitudeScale * pipe.gain)
 
-            phase += currentFrequency / sampleRate
-            phase -= phase.rounded(.down)
+            pipe.phase += pipe.frequency / sampleRate
+            pipe.phase -= pipe.phase.rounded(.down)
         }
     }
 }

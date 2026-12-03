@@ -10,7 +10,8 @@ struct BottomBar: View {
             item("Notes", "note.text", .practiceNotes)
         }
         .padding(.vertical, 8)
-        .background(.bar)
+        .background(Theme.surface)
+        .overlay(alignment: .top) { Theme.divider.frame(height: 1) }
     }
 
     private func item(_ title: String, _ icon: String, _ tab: AppTab) -> some View {
@@ -21,6 +22,6 @@ struct BottomBar: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .foregroundStyle(router.selectedTab == tab ? Color.accentColor : Color.secondary)
+        .foregroundStyle(router.selectedTab == tab ? Theme.accent : Theme.secondaryText)
     }
 }

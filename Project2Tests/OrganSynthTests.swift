@@ -33,16 +33,22 @@ struct OrganSynthTests {
         #expect(abs(1200 * log2(detected / frequency)) < 2)
     }
 
-    @Test func changingPitchGlidesWithoutAClick() {
+    /// Like an organist playing a new key: the new Pitch sounds within 20 ms,
+    /// with no slide through the Pitches in between, and no click.
+    @Test func changingPitchSwitchesCleanlyWithNoSlide() throws {
         let a3 = 220.0, e4 = 329.628
         var voice = OrganSynth(sampleRate: Self.sampleRate)
         voice.start(frequency: a3)
         _ = voice.render(frameCount: 9_600)
 
-        voice.frequency = e4
-        let transition = voice.render(frameCount: 9_600)
+        voice.start(frequency: e4)
+        let switchover = voice.render(frameCount: 960)                 // 20 ms
+        let detector = PitchDetector(sampleRate: Self.sampleRate)
+        let after = voice.render(frameCount: detector.bufferSize)
 
-        #expect(Self.largestStep(transition) <= Self.steadyLargestStep(at: e4) * 1.05)
+        let detected = try #require(detector.frequency(in: after))
+        #expect(abs(1200 * log2(detected / e4)) < 2)
+        #expect(Self.largestStep(switchover + after) <= Self.steadyLargestStep(at: e4) * 1.1)
     }
 
     @Test func startingFadesInWithoutAClick() {

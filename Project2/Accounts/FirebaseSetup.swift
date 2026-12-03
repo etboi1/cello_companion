@@ -24,6 +24,9 @@ nonisolated enum FirebaseEmulatorConfig {
 /// - Release builds without the real config stop at launch with a message
 ///   saying so, rather than quietly using the emulators.
 enum FirebaseSetup {
+    /// True when the app is talking to the local emulators (Debug only).
+    nonisolated(unsafe) private(set) static var isUsingEmulator = false
+
     static func configure() {
         guard FirebaseApp.app() == nil else { return }
 
@@ -59,6 +62,7 @@ enum FirebaseSetup {
     #if DEBUG
     private static func configureForEmulator() {
         typealias Emulator = FirebaseEmulatorConfig
+        isUsingEmulator = true
 
         // Placeholder identifiers: the emulators accept any values for a
         // "demo-" project and never contact real Firebase servers.

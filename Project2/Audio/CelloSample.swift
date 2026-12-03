@@ -17,6 +17,9 @@ nonisolated struct CelloSample: Sendable {
     /// The frequency actually recorded, measured across the loop. Playback
     /// tunes from this, so the Drone is in tune even where a recording isn't.
     let recordedFrequency: Double
+    /// The loop's loudness (RMS). Playback scales by this so every sample
+    /// sounds equally loud, whatever level it was recorded at.
+    let loopLoudness: Float
 
     /// Loads the sample the cello Drone uses for `pitch`.
     static func load(for pitch: Pitch, in bundle: Bundle = .main) throws -> CelloSample {
@@ -61,6 +64,8 @@ nonisolated struct CelloSample: Sendable {
         crossfade = min(Int(0.25 * sampleRate), (loopEnd - loopStart) / 4, loopStart)
         recordedFrequency = Self.measureFrequency(of: samples, sampleRate: sampleRate,
                                                   in: loopStart..<loopEnd, expected: pitch.frequency(reference: 440))
+        let loop = samples[loopStart..<loopEnd]
+        loopLoudness = (loop.map { $0 * $0 }.reduce(0, +) / Float(max(loop.count, 1))).squareRoot()
     }
 
     /// The median detected frequency at several points in `range`. Falls back

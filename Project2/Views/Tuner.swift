@@ -8,7 +8,17 @@ struct Tuner: View {
         var id: Self { self }
     }
 
-    @State private var mode: Mode = .detect
+    @State private var mode: Mode = Tuner.launchMode
+
+    /// Opens on Detect. (Debug builds accept `-launchTunerMode drone`, used to
+    /// screenshot the Play Drone screen.)
+    private static var launchMode: Mode {
+        #if DEBUG
+        UserDefaults.standard.string(forKey: "launchTunerMode") == "drone" ? .drone : .detect
+        #else
+        .detect
+        #endif
+    }
     @Environment(\.isWideLayout) private var isWideLayout
 
     var body: some View {
@@ -29,6 +39,6 @@ struct Tuner: View {
             case .drone:  DroneView()
             }
         }
-        .navigationTitle("Tuner")
+        .themedScreen(title: "Tuner")
     }
 }

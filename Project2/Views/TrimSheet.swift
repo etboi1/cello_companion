@@ -61,7 +61,7 @@ struct TrimSheet: View {
                 Spacer()
             }
             .padding(20)
-            .navigationTitle("Trim \(title)")
+            .themedScreen(title: "Trim \(title)")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -94,7 +94,7 @@ struct TrimSheet: View {
                 .font(.headline.monospacedDigit())
             Text(label)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.secondaryText)
         }
     }
 }
@@ -116,16 +116,16 @@ private struct TrimTimeline: View {
                 HStack(spacing: 2) {
                     ForEach(0..<60, id: \.self) { index in
                         Capsule()
-                            .fill(Color.secondary.opacity(0.35))
+                            .fill(Theme.secondaryText.opacity(0.35))
                             .frame(height: geometry.size.height * (0.25 + 0.6 * abs(sin(Double(index) * 0.7))))
                     }
                 }
                 .frame(maxHeight: .infinity)
 
                 Rectangle()
-                    .fill(Color.accentColor.opacity(0.18))
+                    .fill(Theme.accent.opacity(0.18))
                     .overlay(
-                        Rectangle().strokeBorder(Color.accentColor, lineWidth: 2)
+                        Rectangle().strokeBorder(Theme.accent, lineWidth: 2)
                     )
                     .frame(width: max(endX - startX, 2))
                     .offset(x: startX)

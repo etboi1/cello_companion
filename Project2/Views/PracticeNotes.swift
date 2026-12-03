@@ -50,7 +50,7 @@ private struct PracticeNotesList: View {
             } else {
                 List {
                     ForEach(journal?.days ?? []) { day in
-                        Section(day.startOfDay.formatted(.dateTime.weekday(.wide).month(.abbreviated).day().year())) {
+                        Section {
                             ForEach(day.practiceNotes) { practiceNote in
                                 Button {
                                     router.push(.practiceNote(practiceNote))
@@ -58,11 +58,19 @@ private struct PracticeNotesList: View {
                                     row(for: practiceNote)
                                 }
                                 .buttonStyle(.plain)
+                                .listRowBackground(Theme.surface)
+                                .listRowSeparatorTint(Theme.divider)
                             }
+                        } header: {
+                            Text(day.startOfDay.formatted(.dateTime.weekday(.wide).month(.abbreviated).day().year()))
+                                .font(Theme.heading(.subheadline))
+                                .foregroundStyle(Theme.secondaryText)
+                                .textCase(nil)
                         }
                     }
                 }
                 .contentMargins(.horizontal, listSideMargin, for: .scrollContent)
+                .scrollContentBackground(.hidden)
                 .environment(\.defaultMinListRowHeight, isWide ? 60 : 44)
             }
         }
@@ -74,7 +82,7 @@ private struct PracticeNotesList: View {
             }
             .padding(isWide ? 32 : 20)
         }
-        .navigationTitle("Practice Notes")
+        .themedScreen(title: "Practice Notes")
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 accountMenu
@@ -91,11 +99,11 @@ private struct PracticeNotesList: View {
         HStack {
             Text(practiceNote.listTitle())
                 .font(isWide ? .title3 : .body)
-                .foregroundStyle(Color.primary)
+                .foregroundStyle(Theme.primaryText)
             Spacer()
             Image(systemName: "chevron.right")
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(Theme.secondaryText.opacity(0.7))
         }
         .contentShape(Rectangle())
     }
@@ -108,9 +116,9 @@ private struct PracticeNotesList: View {
         } label: {
             Image(systemName: "plus")
                 .font((isWide ? Font.title : .title2).weight(.semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.background)
                 .frame(width: isWide ? 72 : 60, height: isWide ? 72 : 60)
-                .background(Color.accentColor, in: Circle())
+                .background(Theme.accent, in: Circle())
                 .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
         }
         .buttonStyle(.plain)

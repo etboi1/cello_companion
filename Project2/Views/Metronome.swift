@@ -6,6 +6,11 @@ import SwiftUI
 struct Metronome: View {
     @Environment(AudioCoordinator.self) private var audio
     @State private var tapTempo = TapTempo()
+    /// The tempo field's text while typing.
+    @State private var tempoText = ""
+    @FocusState private var isTypingTempo: Bool
+    /// Shown under the controls after typing an out-of-range or invalid tempo.
+    @State private var tempoMessage: (text: String, isError: Bool)?
     @Environment(\.isWideLayout) private var isWide
 
     private var settings: MetronomeSettings { audio.metronome }
@@ -26,14 +31,14 @@ struct Metronome: View {
 
                     Text("Tap a beat to change its sound")
                         .font(isWide ? .callout : .caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.secondaryText)
 
                     playButton
 
                     if let problem = audio.playbackProblem, problem == .metronomeUnavailable {
                         Text(problem.message)
                             .font(isWide ? .callout : .caption)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(Theme.sharp)
                     }
                 }
                 .padding(isWide ? 32 : 20)
@@ -47,7 +52,7 @@ struct Metronome: View {
                 .frame(maxWidth: isWide ? 760 : 560)
                 .frame(maxWidth: .infinity)
         }
-        .navigationTitle("Metronome")
+        .themedScreen(title: "Metronome")
     }
 
     // MARK: Beat blocks
@@ -86,22 +91,35 @@ struct Metronome: View {
                 .frame(width: isWide ? 240 : 160, height: isWide ? 72 : 52)
         }
         .buttonStyle(.borderedProminent)
+        .foregroundStyle(Theme.background)
         .buttonBorderShape(.capsule)
     }
 
     // MARK: Controls
 
     private var controls: some View {
-        Grid(horizontalSpacing: isWide ? 16 : 12, verticalSpacing: isWide ? 16 : 12) {
-            GridRow {
-                timeSignatureMenu
-                subdivisionMenu
+        VStack(spacing: 8) {
+            Grid(horizontalSpacing: isWide ? 16 : 12, verticalSpacing: isWide ? 16 : 12) {
+                GridRow {
+                    timeSignatureMenu
+                    subdivisionMenu
+                }
+                GridRow {
+                    tapButton
+                    tempoStepper
+                }
             }
-            GridRow {
-                tapButton
-                tempoStepper
+            tempoNote
+        }
+        #if os(iOS)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("Done") { isTypingTempo = false }
+                    .fontWeight(.semibold)
             }
         }
+        #endif
     }
 
     private var timeSignatureMenu: some View {
@@ -144,16 +162,22 @@ struct Metronome: View {
                 .accessibilityLabel("Decrease tempo")
 
             VStack(spacing: 0) {
-                Text("\(bpm)")
-                    .font((isWide ? Font.largeTitle : .title2).weight(.semibold).monospacedDigit())
-                    .contentTransition(.numericText(value: Double(bpm)))
-                Text("BPM")
+                TextField("Tempo", text: $tempoText)
+                    .font(Theme.display(size: isWide ? 34 : 26).monospacedDigit())
+                    .multilineTextAlignment(.center)
+                    #if os(iOS)
+                    .keyboardType(.numberPad)
+                    #endif
+                    .focused($isTypingTempo)
+                    .onSubmit(applyTypedTempo)
+                    .accessibilityLabel("Tempo, beats per minute")
+                    .accessibilityValue("\(bpm)")
+                    .accessibilityHint("Type a tempo from 30 to 300")
+                Text(isTypingTempo ? "Type a tempo" : "BPM")
                     .font(isWide ? .footnote : .caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.secondaryText)
             }
             .frame(maxWidth: .infinity)
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Tempo \(bpm) beats per minute")
 
             tempoButton(symbol: "plus", change: 1)
                 .disabled(bpm >= MetronomeSettings.tempoRange.upperBound)
@@ -161,7 +185,50 @@ struct Metronome: View {
         }
         .frame(height: controlHeight)
         .frame(maxWidth: .infinity)
-        .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+        .themedCard()
+        .overlay {
+            if isTypingTempo {
+                RoundedRectangle(cornerRadius: Theme.cornerRadius).strokeBorder(Theme.accent, lineWidth: 2)
+            }
+        }
+        .onAppear { tempoText = "\(bpm)" }
+        .onChange(of: bpm) { if !isTypingTempo { tempoText = "\(bpm)" } }
+        .onChange(of: isTypingTempo) { _, typing in
+            if typing {
+                tempoMessage = nil
+            } else {
+                applyTypedTempo()
+            }
+        }
+    }
+
+    /// Uses the typed tempo: as is in range, clamped (with a note) outside it,
+    /// or ignored (with a note) if it isn't a whole number.
+    private func applyTypedTempo() {
+        isTypingTempo = false
+        guard tempoText != "\(bpm)" else { return }
+        let entry = TempoEntry(tempoText)
+        if let typed = entry.bpm { setBPM(typed) }
+        tempoText = "\(audio.metronome.bpm)"
+        if let message = entry.message {
+            withAnimation { tempoMessage = (message, entry == .rejected) }
+        }
+    }
+
+    private var tempoNote: some View {
+        Group {
+            if let tempoMessage {
+                Label(tempoMessage.text, systemImage: tempoMessage.isError ? "exclamationmark.circle" : "info.circle")
+                    .font(.footnote)
+                    .foregroundStyle(tempoMessage.isError ? Theme.sharp : Theme.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(.opacity)
+                    .task {
+                        try? await Task.sleep(for: .seconds(5))
+                        withAnimation { self.tempoMessage = nil }
+                    }
+            }
+        }
     }
 
     private var controlHeight: CGFloat { isWide ? 92 : 64 }
@@ -182,16 +249,16 @@ struct Metronome: View {
     private func controlLabel(title: String, value: String) -> some View {
         VStack(spacing: 2) {
             Text(value)
-                .font((isWide ? Font.largeTitle : .title2).weight(.semibold))
+                .font(Theme.display(size: isWide ? 34 : 24))
             Text(title)
                 .font(isWide ? .footnote : .caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.secondaryText)
         }
-        .foregroundStyle(Color.primary)
+        .foregroundStyle(Theme.primaryText)
         .frame(maxWidth: .infinity)
         .frame(height: controlHeight)
-        .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
-        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .themedCard()
+        .contentShape(RoundedRectangle(cornerRadius: Theme.cornerRadius))
     }
 
     // MARK: Behaviour
@@ -232,14 +299,14 @@ private struct BeatBlock: View {
                 .fill(fill)
                 .overlay {
                     RoundedRectangle(cornerRadius: maxWidth > 60 ? 14 : 8)
-                        .strokeBorder(Color.accentColor.opacity(sound == .silent ? 0.5 : 0), style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
+                        .strokeBorder(Theme.accent.opacity(sound == .silent ? 0.5 : 0), style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
                 }
                 .frame(height: height)
                 .scaleEffect(isCurrent ? 1.06 : 1, anchor: .bottom)
 
             Text("\(number)")
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.secondaryText)
         }
         .frame(maxWidth: maxWidth)
         .contentShape(Rectangle())
@@ -255,7 +322,7 @@ private struct BeatBlock: View {
     private var fill: Color {
         switch sound {
         case .silent: Color.clear
-        case .accent, .normal: isCurrent ? Color.accentColor : Color.accentColor.opacity(0.3)
+        case .accent, .normal: isCurrent ? Theme.accent : Theme.accent.opacity(0.3)
         }
     }
 }

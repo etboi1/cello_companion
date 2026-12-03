@@ -58,12 +58,12 @@ struct DroneView: View {
                     if let problem = audio.playbackProblem, problem == .droneUnavailable {
                         Text(problem.message)
                             .font(isWide ? .callout : .caption)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(Theme.sharp)
                     }
 
                     Text("\(timbre.label) drone range: \(timbre.range.description)")
                         .font(isWide ? .callout : .caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.secondaryText)
                 }
                 .padding(contentPadding)
                 .frame(maxWidth: maxContentWidth)
@@ -97,6 +97,7 @@ struct DroneView: View {
             .frame(width: isWide ? 150 : 96, height: isWide ? 88 : 64)
         }
         .buttonStyle(.borderedProminent)
+        .foregroundStyle(Theme.background)
         .buttonBorderShape(.roundedRectangle(radius: 14))
         .accessibilityLabel(isPlaying ? "Stop drone" : "Play drone \(Pitch(pitchClass, octave: octave).spokenName)")
     }
@@ -105,7 +106,7 @@ struct DroneView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Octave")
                 .font(isWide ? .subheadline : .caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.secondaryText)
 
             HStack(spacing: isWide ? 24 : 18) {
                 octaveButton(symbol: "minus", change: -1)
@@ -113,7 +114,7 @@ struct DroneView: View {
                     .accessibilityLabel("Decrease octave")
 
                 Text("\(octave)")
-                    .font((isWide ? Font.largeTitle : .title2).weight(.semibold).monospacedDigit())
+                    .font(Theme.display(size: isWide ? 34 : 26).monospacedDigit())
                     .frame(minWidth: isWide ? 44 : 32)
                     .accessibilityLabel("Octave \(octave)")
 
@@ -141,12 +142,12 @@ struct DroneView: View {
             select(option, octave: octave)
         } label: {
             Text(option.name)
-                .font(.system(size: (height * 0.36).clamped(to: 20...46), weight: isSelected ? .semibold : .regular))
+                .font(.system(size: (height * 0.36).clamped(to: 20...46), weight: isSelected ? .semibold : .regular, design: .serif))
                 .frame(maxWidth: .infinity)
                 .frame(height: height)
-                .foregroundStyle(isSelected ? Color.white : Color.primary)
+                .foregroundStyle(isSelected ? Theme.background : Theme.primaryText)
                 .background(
-                    isSelected ? Color.accentColor : Color.secondary.opacity(0.1),
+                    isSelected ? Theme.accent : Theme.surface,
                     in: RoundedRectangle(cornerRadius: isWide ? 18 : 12)
                 )
         }
@@ -164,7 +165,7 @@ struct DroneView: View {
             Image(systemName: symbol)
                 .font(isWide ? .title2 : .headline)
                 .frame(width: isWide ? 60 : 44, height: isWide ? 60 : 44)
-                .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: isWide ? 14 : 10))
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: isWide ? 14 : 10))
         }
         .buttonStyle(.plain)
     }

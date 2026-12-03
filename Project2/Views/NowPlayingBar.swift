@@ -20,7 +20,8 @@ struct NowPlayingBar: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity)
-            .background(.bar)
+            .background(Theme.surface)
+            .overlay(alignment: .top) { Theme.divider.frame(height: 1) }
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
@@ -29,14 +30,14 @@ struct NowPlayingBar: View {
         HStack(spacing: 8) {
             Image(systemName: icon)
                 .symbolEffect(.variableColor.iterative, options: .repeating)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Theme.accent)
             Text(text)
                 .font(.subheadline.weight(.medium).monospacedDigit())
             Button(action: stop) {
                 Image(systemName: "stop.fill")
                     .font(.subheadline)
                     .frame(width: 32, height: 32)
-                    .background(Color.secondary.opacity(0.15), in: Circle())
+                    .background(Theme.surface, in: Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel(stopLabel)
@@ -44,7 +45,7 @@ struct NowPlayingBar: View {
         .padding(.leading, 12)
         .padding(.trailing, 4)
         .padding(.vertical, 2)
-        .background(Color.secondary.opacity(0.08), in: Capsule())
+        .background(Theme.background, in: Capsule())
         .accessibilityElement(children: .contain)
     }
 }

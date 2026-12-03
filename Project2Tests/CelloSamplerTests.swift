@@ -65,6 +65,20 @@ struct CelloSamplerTests {
         #expect(Self.largestStep(transition[...]) <= steady * 1.5)
     }
 
+    @Test func changingPitchSwitchesCleanlyWithNoSlide() throws {
+        // A3 to A#3 both play from the A3 sample, where a slide would be most
+        // tempting; the new Pitch should simply start.
+        var voice = try Self.voice(playing: Pitch(.a, octave: 3))
+        _ = voice.render(frameCount: 24_000)
+        let aSharp3 = Pitch(.aSharp, octave: 3)
+        voice.start(try CelloSample.load(for: aSharp3), pitch: aSharp3, reference: 440)
+        _ = voice.render(frameCount: 480)                               // 10 ms
+
+        let detector = PitchDetector(sampleRate: Self.sampleRate)
+        let detected = try #require(detector.frequency(in: voice.render(frameCount: detector.bufferSize)))
+        #expect(abs(1200 * log2(detected / aSharp3.frequency(reference: 440))) < 5)
+    }
+
     @Test func stoppingFadesOutToSilence() throws {
         var voice = try Self.voice(playing: Pitch(.c, octave: 3))
         _ = voice.render(frameCount: 24_000)

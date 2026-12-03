@@ -60,13 +60,13 @@ struct Recorder: View {
 
                 VStack(spacing: 0) {
                     Text(formatTime(phase == .stopped ? (takePlayer.position > 0 ? takePlayer.position : recordedDuration) : elapsed))
-                        .font(.system(size: isWide ? 96 : 56, weight: .light, design: .rounded).monospacedDigit())
+                        .font(Theme.display(size: isWide ? 96 : 60, weight: .regular).monospacedDigit())
                         .contentTransition(.numericText())
                         .accessibilityLabel("Time")
 
                     Text(statusText)
                         .font(isWide ? .title3 : .subheadline)
-                        .foregroundStyle(phase == .recording ? Color.red : Color.secondary)
+                        .foregroundStyle(phase == .recording ? Theme.sharp : Theme.secondaryText)
                         .multilineTextAlignment(.center)
                         .padding(.top, 4)
 
@@ -92,7 +92,7 @@ struct Recorder: View {
         }
         .frame(maxWidth: isWide ? 760 : 560)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.background)
+        .background(Theme.background)
         .navigationBarBackButtonHidden(true)
         .navigationTitle("")
         .task(id: phase) { await followRecording() }
@@ -124,7 +124,7 @@ struct Recorder: View {
             }
             Spacer()
             Text("Recording")
-                .font(isWide ? .title3.weight(.semibold) : .headline)
+                .font(Theme.heading(isWide ? .title3 : .headline))
             Spacer()
             if phase == .ready {
                 // Balances the Cancel button so the title stays centred.
@@ -173,12 +173,12 @@ struct Recorder: View {
             } label: {
                 ZStack {
                     Circle()
-                        .strokeBorder(Color.secondary.opacity(0.4), lineWidth: 4)
+                        .strokeBorder(Theme.divider, lineWidth: 4)
                         .frame(width: recordSize, height: recordSize)
                     if phase == .ready {
-                        Circle().fill(Color.red).frame(width: recordSize * 0.79, height: recordSize * 0.79)
+                        Circle().fill(Theme.sharp).frame(width: recordSize * 0.79, height: recordSize * 0.79)
                     } else {
-                        RoundedRectangle(cornerRadius: recordSize * 0.1).fill(Color.red).frame(width: recordSize * 0.4, height: recordSize * 0.4)
+                        RoundedRectangle(cornerRadius: recordSize * 0.1).fill(Theme.sharp).frame(width: recordSize * 0.4, height: recordSize * 0.4)
                     }
                 }
             }
@@ -202,7 +202,7 @@ struct Recorder: View {
                 } label: {
                     Image(systemName: takePlayer.isPlaying ? "pause.circle.fill" : "play.circle.fill")
                         .font(.system(size: isWide ? 56 : 44))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Theme.accent)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(takePlayer.isPlaying ? "Pause playback" : "Play recording")
@@ -219,7 +219,7 @@ struct Recorder: View {
                     actionLabel("Discard", systemImage: "trash")
                 }
                 .buttonStyle(.bordered)
-                .tint(.red)
+                .tint(Theme.sharp)
                 .disabled(isBusy)
 
                 Button {
@@ -235,13 +235,14 @@ struct Recorder: View {
                     actionLabel("Save", systemImage: "checkmark", inProgress: isSaving)
                 }
                 .buttonStyle(.borderedProminent)
+                .foregroundStyle(Theme.background)
                 .disabled(isBusy || !canSave)
             }
 
             if !canSave {
                 Label(PracticeJournal.OfflineError.cannotSaveRecording.localizedDescription, systemImage: "wifi.slash")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.secondaryText)
             }
         }
     }
@@ -301,7 +302,7 @@ struct Recorder: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(isWide ? .title : .title2)
-                .foregroundStyle(Color.primary)
+                .foregroundStyle(Theme.primaryText)
                 .frame(width: size, height: size)
                 .background(tint.opacity(0.15), in: Circle())
         }
@@ -350,7 +351,7 @@ private struct LevelMeter: View {
             HStack(alignment: .center, spacing: spacing) {
                 ForEach(levels.indices, id: \.self) { index in
                     Capsule()
-                        .fill(isActive ? Color.red : Color.secondary.opacity(0.4))
+                        .fill(isActive ? Theme.sharp : Theme.divider)
                         .frame(width: barWidth, height: max(geometry.size.height * levels[index], 4))
                 }
             }

@@ -32,12 +32,12 @@ struct LoginView: View {
                 VStack(spacing: 8) {
                     Image(systemName: "music.note.list")
                         .font(.system(size: isWide ? 56 : 44))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Theme.accent)
                     Text(heading)
-                        .font(.title.weight(.semibold))
+                        .font(Theme.heading(.title))
                     Text(subheading)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.secondaryText)
                         .multilineTextAlignment(.center)
                 }
                 .padding(.top, isWide ? 0 : 24)
@@ -75,14 +75,14 @@ struct LoginView: View {
                 if let errorMessage {
                     Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
                         .font(.footnote)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Theme.sharp)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
                 if mode == .forgotPassword && resetEmailSent {
                     Label("If an account exists for \(email), a reset link is on its way.", systemImage: "envelope.badge")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.secondaryText)
                 }
 
                 Button(action: submit) {
@@ -98,6 +98,7 @@ struct LoginView: View {
                     .frame(height: isWide ? 36 : 30)
                 }
                 .buttonStyle(.borderedProminent)
+                .foregroundStyle(Theme.background)
                 .disabled(!canSubmit)
 
                 VStack(spacing: 12) {
@@ -118,14 +119,14 @@ struct LoginView: View {
             .background {
                 if isWide {
                     RoundedRectangle(cornerRadius: 28)
-                        .fill(Color.secondary.opacity(0.06))
+                        .fill(Theme.surface)
                 }
             }
             .frame(maxWidth: isWide ? 520 : 440)
             .padding(isWide ? 32 : 0)
         }
         .scrollDismissesKeyboard(.interactively)
-        .navigationTitle("Notes")
+        .themedScreen(title: "Notes")
     }
 
     private var heading: String {
@@ -156,7 +157,7 @@ struct LoginView: View {
         content()
             .padding(.horizontal, 14)
             .frame(height: isWide ? 56 : 50)
-            .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func switchMode(to newMode: Mode) {

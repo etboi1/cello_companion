@@ -56,6 +56,7 @@ struct RootView: View {
         .animation(.default, value: audio.isDronePlaying || audio.isMetronomePlaying)
         .onGeometryChange(for: Bool.self) { $0.size.isWideLayout } action: { isWideLayout = $0 }
         .environment(\.isWideLayout, isWideLayout)
+        .tint(Theme.accent)
         .environment(journal)
         .onChange(of: scenePhase) { _, phase in
             // Only background/active: a permission prompt makes the app

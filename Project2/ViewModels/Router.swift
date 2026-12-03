@@ -8,7 +8,21 @@ enum AppTab: Hashable {
 @MainActor
 final class Router: ObservableObject {
     @Published var path: [AppDestination] = []
-    @Published var selectedTab: AppTab = .tuner
+    @Published var selectedTab: AppTab = Router.launchTab
+
+    /// The app opens on the Tuner. (Debug builds accept `-launchTab metronome`
+    /// or `-launchTab practiceNotes`, used to screenshot each screen.)
+    private static var launchTab: AppTab {
+        #if DEBUG
+        switch UserDefaults.standard.string(forKey: "launchTab") {
+        case "metronome": return .metronome
+        case "practiceNotes": return .practiceNotes
+        default: return .tuner
+        }
+        #else
+        return .tuner
+        #endif
+    }
 
     func select(_ tab: AppTab) {
         selectedTab = tab

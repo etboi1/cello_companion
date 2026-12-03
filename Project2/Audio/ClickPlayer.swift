@@ -48,9 +48,9 @@ private nonisolated final class ClickRenderer: SourceRenderer {
     init(sampleRate: Double) {
         self.sampleRate = sampleRate
         sounds = [
-            .accent: Self.click(hz: 1_760, level: 0.9, sampleRate: sampleRate),
-            .normal: Self.click(hz: 1_320, level: 0.6, sampleRate: sampleRate),
-            .subdivision: Self.click(hz: 990, level: 0.3, sampleRate: sampleRate),
+            .accent: ClickSounds.samples(for: .accent, sampleRate: sampleRate),
+            .normal: ClickSounds.samples(for: .normal, sampleRate: sampleRate),
+            .subdivision: ClickSounds.samples(for: .subdivision, sampleRate: sampleRate),
         ]
     }
 
@@ -101,13 +101,30 @@ private nonisolated final class ClickRenderer: SourceRenderer {
         let next = position + max(count, 0)
         return next < sound.count ? next : nil
     }
+}
 
-    /// A short, bright tick: a sine burst with a fast decay.
+/// The Metronome's click sounds. Pure, so their loudness can be checked
+/// against the Drone's.
+nonisolated enum ClickSounds {
+    /// Levels are set so a beat click is clearly louder than the Drone
+    /// (about 10 dB for an accent, 8 dB for a normal beat) without clipping
+    /// on top of it.
+    static func samples(for sound: ClickSound, sampleRate: Double) -> [Float] {
+        switch sound {
+        case .accent: click(hz: 1_760, level: 0.85, sampleRate: sampleRate)
+        case .normal: click(hz: 1_320, level: 0.7, sampleRate: sampleRate)
+        case .subdivision: click(hz: 990, level: 0.35, sampleRate: sampleRate)
+        }
+    }
+
+    /// A woodblock-like tick: a tone and its octave, decaying over ~40 ms so
+    /// it carries over a Drone.
     private static func click(hz: Double, level: Float, sampleRate: Double) -> [Float] {
-        let length = Int(sampleRate * 0.012)
+        let length = Int(sampleRate * 0.04)
         return (0..<length).map { index in
             let t = Double(index) / sampleRate
-            return level * Float(sin(2 * .pi * hz * t) * exp(-t / 0.003))
+            let tone = 0.8 * sin(2 * .pi * hz * t) + 0.2 * sin(4 * .pi * hz * t)
+            return level * Float(tone * exp(-t / 0.008))
         }
     }
 }
